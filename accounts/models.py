@@ -6,9 +6,9 @@ from time import gmtime, strftime
 from shop.models import States
 from shop.models import DEFAULt_IMAGE_ADDRESS
 from .validators import phone_validator
-import os
 from uuid import uuid4
 from PIL import Image
+import os
 
 
 class CustomUserManager(UserManager):
@@ -29,6 +29,7 @@ class CustomUserManager(UserManager):
         user.set_password(password)
         user.is_active = extra_fields.get("is_active", False)
         user.save(using=self._db)
+        Profile.objects.create(user=user)
         return user
 
     def create_superuser(self, email, username=None, password=None, **extra_fields):
@@ -43,7 +44,6 @@ class CustomUserManager(UserManager):
             raise ValueError("Superuser must have is_staff=True.")
         if extra_fields.get("is_superuser") is not True:
             raise ValueError("Superuser must have is_superuser=True.")
-        
         return self.create_user(
             email, username=username, password=password, **extra_fields)
 
@@ -74,7 +74,7 @@ class User(AbstractBaseUser, PermissionsMixin):
         return self.username
     
     def __str__(self):
-        return self.email
+        return self.username
     
 
 def user_directory_path(instance, filename):
