@@ -34,7 +34,7 @@ class CustomUserAdmin(UserAdmin):
         "last_login",
     ]
     list_select_related = ('profile',)
-    list_display_links = ["email", "profile_image"]
+    list_display_links = ["username", "profile_image"]
     list_editable = ["is_staff", "is_active"]
     list_filter = ["is_staff", "is_superuser", "is_active"]
     actions = ["make_inactive"]
