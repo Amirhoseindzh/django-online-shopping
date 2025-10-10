@@ -1,0 +1,117 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: ./docker/web.Dockerfile
+    container_name: shopping_web
+    volumes:
+      - .:/app
+    working_dir: /app
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - .env
+    environment:
+      - DJANGO_SETTINGS_MODULE=config.settings.dev
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+    restart: always
+    networks:
+      - shop_network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+
+  celery:
+    build:
+      context: .
+      dockerfile: ./docker/web.Dockerfile
+    container_name: celery-worker
+    command: celery -A config worker -l info
+    environment:
+      - DJANGO_SETTINGS_MODULE=config.settings.local
+    working_dir: /app
+    env_file:
+      - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      web:
+        condition: service_started
+    restart: always
+    networks:
+      - shop_network
+    healthcheck:
+      test: ["CMD", "ps", "aux"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  celery-beat:
+    build:
+      context: .
+      dockerfile: ./docker/web.Dockerfile
+    container_name: celery-beat-worker
+    command: celery -A config beat -l info
+    volumes:
+      - .:/app
+    working_dir: /app
+    env_file:
+      - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      web:
+        condition: service_started
+    restart: always
+    networks:
+      - shop_network
+
+  redis:
+    image: redis:7
+    container_name: redis
+    ports:
+      - "0:6379"
+    restart: always
+    networks:
+      - shop_network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  postgres:
+    container_name: postgresdb
+    image: postgres:17
+    restart: always
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "0:5433"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_HOST: ${POSTGRES_HOST}
+    networks:
+      - shop_network
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
+    
+networks:
+  shop_network:
+    driver: bridge
