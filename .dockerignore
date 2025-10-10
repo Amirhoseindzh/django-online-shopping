@@ -1,0 +1,17 @@
+# .dockerignore
+*.pyc
+*.pyo
+*.pyd
+__pycache__
+*.db
+*.sqlite3
+.env
+.git
+.gitignore
+Dockerfile
+docker-compose.yml
+node_modules
+
+*.vscode/
+*.idea/
+*.swp
