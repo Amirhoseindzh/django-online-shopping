@@ -50,7 +50,7 @@ class ProductDetailView(APIView):
             instance = get_object_or_404(KalaInstance, id=pk)
             related_products = Product.objects.filter(
                 category=product.category
-            ).exclude(id=product.id)
+            ).exclude(id=product.pk)
 
             product_instance_serializer = ProductInstanceSerializer(instance)
             related_products_serializer = RelatedProductSerializer(
@@ -124,7 +124,7 @@ class CartViewSet(ModelViewSet):
                         raise ValueError("Count must be at least 1.")
                     cart.count = count
                 if coupon_id:
-                    cart.coupon_id = coupon_id
+                    cart.pk = coupon_id
                 cart.save()
             except Cart.DoesNotExist:
                 errors.append(f"Cart item with id {cart_id} does not exist.")
