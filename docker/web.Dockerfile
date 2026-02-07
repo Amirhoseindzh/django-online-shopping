@@ -1,5 +1,5 @@
 # Base Python image
-FROM python:3.12-slim
+FROM python:3.12-slim AS builder
 
 # Set environment variables
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -15,37 +15,45 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
-
-# Install pipenv
-RUN pip install --no-cache-dir pipenv
-    
 # Copy Pipenv files
 COPY Pipfile Pipfile.lock /app/
+
+# Install pipenv
+RUN pip install --upgrade pip setuptools wheel && \
+    pip install --no-cache-dir pipenv && \
+    pipenv install --deploy --system --ignore-pipfile --dev
+    
     
 
-# Create a project-local virtual environment
-ENV PIPENV_VENV_IN_PROJECT=1
-RUN pipenv install --dev --system
+FROM python:3.12-slim AS runtime
 
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
 
-# Copy the full Django project (including manage.py)
-COPY . /app
+WORKDIR /app
 
-# Copy the entrypoint script
+# Copy only necessary system packages (small image)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    dos2unix \
+    libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy installed Python packages from builder
+COPY --from=builder /usr/local/lib/python3.12 /usr/local/lib/python3.12
+COPY --from=builder /usr/local/bin /usr/local/bin
+
+# Copy app code
+COPY . .
+
+# Copy scripts
 COPY ./docker/entrypoint.sh /entrypoint.sh
-
-# Copy wait-for-it script
 COPY ./docker/wait-for-it.sh /wait-for-it.sh
 
-# Convert line endings and set executable permissions for scripts
+# Normalize line endings and permissions
 RUN dos2unix /entrypoint.sh /wait-for-it.sh && \
     chmod +x /entrypoint.sh /wait-for-it.sh
 
-# Set the entrypoint script
-ENTRYPOINT ["/entrypoint.sh"]
-
-# Expose port (Django default)
 EXPOSE 8000
 
-# Default command
+ENTRYPOINT ["/entrypoint.sh"]
 CMD ["python", "manage.py", "runserver", "0.0.0.0:8000"]
