@@ -11,7 +11,7 @@ db.sqlite3-journal
 db.json
 
 .env
-
+.vscode/
 # Ignore media files
 media/
 
