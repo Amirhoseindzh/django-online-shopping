@@ -1,46 +1,45 @@
-from django.urls import path
+from django.contrib.auth.views import (
+    PasswordChangeDoneView,
+    PasswordChangeView,
+)
+from django.urls import path, reverse_lazy
+
 from .views import (
-    KalaListView,
-    CategoryListView,
-    CategoryListViewInstock,
-    CategoryPriceFilterListView,
+    AccountOrder,
+    BrandCategory,
     BrandListView,
     BrandListViewInstock,
-    BrandPriceFilter,
-    BrandCategory,
-    BrandCategoryInstock,
-    BrandCategoryPriceFilter,
-    SearchKala,
-    PostListView,
+    CartView,
+    CategoryListView,
+    CategoryListViewInstock,
+    CheckOutView,
+    CompareView,
+    KalaListView,
     PostDetailView,
-    kala_detail_view,
-    wishlist,
-    compare,
+    PostListView,
+    SearchKala,
+    WishlistView,
     about_us,
     account_dashboard,
-    logout_user,
-    account_orders,
     brands,
-    cart_,
-    checkout,
+    check_compare_status,
+    check_wishlist_status,
+    compare_api,
+    compare_toggle,
     contact_us,
-    faq,
     create_comment,
-    terms_and_conditions,
-    track_order,
     error_404,
     error_500,
+    faq,
+    get_cart_items,
+    kala_detail_view,
+    logout_user,
+    terms_and_conditions,
+    track_order,
     update_cart_status,
+    wishlist_api,
+    wishlist_toggle,
 )
-
-
-from django.contrib.auth.views import (
-    # ...
-    PasswordChangeView,
-    PasswordChangeDoneView,
-)
-from django.urls import reverse_lazy
-
 
 urlpatterns = [
     path("", KalaListView.as_view(), name="index"),
@@ -53,11 +52,6 @@ urlpatterns = [
         CategoryListViewInstock.as_view(),
         name="CategoryInstock",
     ),
-    path(
-        "category/<slug:catslug>/instock/<int:minPrice>/<int:maxPrice>/",
-        CategoryPriceFilterListView.as_view(),
-        name="CategoryPriceFilter",
-    ),
     path("brands/<slug:brandslug>/", BrandListView.as_view(), name="BrandListView"),
     path(
         "brands/<slug:brandslug>/instock/",
@@ -65,36 +59,44 @@ urlpatterns = [
         name="BrandListViewInstock",
     ),
     path(
-        "brands/<slug:brandslug>/instock/<int:minPrice>/<int:maxPrice>/",
-        BrandPriceFilter.as_view(),
-        name="BrandPriceFilter",
-    ),
-    path(
         "category/<slug:catslug>/<slug:brandslug>/",
         BrandCategory.as_view(),
         name="BrandCategory",
     ),
+    # Wishlist URLs
+    path("wishlist/", WishlistView.as_view(), name="wishlist"),
+    path("wishlist/toggle/<int:product_id>/", wishlist_toggle, name="wishlist_toggle"),
     path(
-        "category/<slug:catslug>/<slug:brandslug>/instock/",
-        BrandCategoryInstock.as_view(),
-        name="BrandCategoryInstock",
+        "wishlist/add/<int:product_id>/", wishlist_toggle, name="wishlist_add_or_remove"
     ),
+    path("api/wishlist/", wishlist_api, name="wishlist_api"),
     path(
-        "category/<slug:catslug>/<slug:brandslug>/instock/<int:minPrice>/<int:maxPrice>/",
-        BrandCategoryPriceFilter.as_view(),
-        name="BrandCategoryPriceFilter",
+        "api/wishlist/check/<int:product_id>/",
+        check_wishlist_status,
+        name="check_wishlist",
     ),
-    path("wishlist/", wishlist, name="wishlist"),
-    path("compare/", compare, name="compare"),
+    # Non-API endpoints for website
+    path("wishlist_api/", wishlist_api, name="wishlist_api_endpoint"),
+    path("compare_api/", compare_api, name="compare_api_endpoint"),
+    # Compare URLs
+    path("compare/", CompareView.as_view(), name="compare"),
+    path("compare/toggle/<int:product_id>/", compare_toggle, name="compare_toggle"),
+    path("compare/add/<int:product_id>/", compare_toggle, name="compare_add_or_remove"),
+    path("api/compare/", compare_api, name="compare_api"),
+    path(
+        "api/compare/check/<int:product_id>/",
+        check_compare_status,
+        name="check_compare",
+    ),
     path("search/", SearchKala.as_view(), name="search_kala"),
     path("about_us/", about_us, name="about-us"),
     path("dashboard/", account_dashboard, name="dashboard"),
     path("logout/", logout_user, name="logout"),
-    path("orders/", account_orders, name="orders"),
+    path("orders/", AccountOrder.as_view(), name="orders"),
     path("brands/", brands, name="brands"),
-    path("cart/", cart_, name="cart"),
+    path("cart/", CartView.as_view(), name="cart"),
     path("update-cart-status/", update_cart_status, name="update_cart_status"),
-    path("checkout/", checkout, name="checkout"),
+    path("checkout/", CheckOutView.as_view(), name="checkout"),
     path("contact-us/", contact_us, name="contact-us"),
     path("faq/", faq, name="faq"),
     path("blog/", PostListView.as_view(), name="blog"),
@@ -116,6 +118,7 @@ urlpatterns = [
         PasswordChangeDoneView.as_view(template_name="password_change_done.html"),
         name="password_change_done",
     ),
+    path("api/cart/items/", get_cart_items, name="get_cart_items"),
 ]
 
 
