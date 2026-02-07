@@ -19,6 +19,7 @@ from .models import (
     Compare,
     ProductComments,
     PostComments,
+    Rating,
 )
 
 User = get_user_model()
@@ -372,3 +373,26 @@ class PostCommentAdmin(admin.ModelAdmin):
         "kala",
         "body",
     ]
+
+
+@admin.register(Rating)
+class RatingAdmin(admin.ModelAdmin):
+    list_display = [
+        "user",
+        "product",
+        "score",
+        "created_at",
+    ]
+    search_fields = [
+        "user",
+        "product",
+    ]
+    list_filter = [
+        "score",
+        "created_at",
+    ]
+    sortable_by = [
+        "score",
+        "created_at",
+    ]
+    order_by = ["-created_at"]
