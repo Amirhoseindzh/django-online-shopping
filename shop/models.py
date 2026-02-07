@@ -1,14 +1,14 @@
-from django.db import models
-from django.utils import timezone
-from django.template.defaultfilters import truncatechars
-from django.utils.translation import gettext_lazy as _
-from django.core.validators import MinLengthValidator, MaxLengthValidator
-from django.conf import settings
+import os
+import random
 from decimal import Decimal
 from time import gmtime, strftime
-import random
-import os
 from uuid import uuid4
+
+from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
+from django.db import models
+from django.template.defaultfilters import truncatechars
+from django.utils import timezone
 
 User = settings.AUTH_USER_MODEL
 
@@ -18,13 +18,17 @@ DEFAULt_IMAGE_ADDRESS = "no-image.jpg"
 
 def kala_directory_path(instance, filename):
     # Extract the file extension
-    ext = filename.split('.')[-1]
+    ext = filename.split(".")[-1]
     # Use the product's ID if available, otherwise generate a unique identifier
-    kala_id = instance.kala.id if instance.kala and instance.kala.id else uuid4().hex[:8]
+    kala_id = instance.id if instance and instance.kala_instance else uuid4().hex[:8]
     # Generate a unique filename using a UUID and timestamp
-    unique_filename = f"user_{kala_id}_{strftime('%Y%m%d-%H%M%S', gmtime())}_{uuid4().hex[:8]}.{ext}"
+    unique_filename = (
+        f"user_{kala_id}_{strftime('%Y%m%d-%H%M%S', gmtime())}_{uuid4().hex[:8]}.{ext}"
+    )
     # Construct the path, grouping by product ID for organization if available
-    return os.path.join('static', 'images', 'products', f"product_{kala_id}", unique_filename)
+    return os.path.join(
+        "static", "images", "products", f"product_{kala_id}", unique_filename
+    )
 
 
 class States(models.Model):
@@ -187,6 +191,12 @@ class KalaInstance(models.Model):
         else:
             return self.price - self.off
 
+    def percent_off(self):
+        if self.off == 0:
+            return 0
+        else:
+            return round((self.off / self.price) * 100)
+
 
 class WishList(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, null=True)
@@ -247,9 +257,9 @@ class Post(models.Model):
 class Rating(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE)
     product = models.ForeignKey(Kala, on_delete=models.CASCADE, related_name="ratings")
-    score = models.PositiveSmallIntegerField(validators=[
-        MinLengthValidator(1), MaxLengthValidator(5)
-    ])
+    score = models.PositiveSmallIntegerField(
+        validators=[MinValueValidator(1), MaxValueValidator(5)]
+    )
     review = models.TextField(blank=True, null=True)  # Optional review
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -263,6 +273,7 @@ class Rating(models.Model):
     @property
     def has_rating(self):
         return self.score is not None
+
 
 class ProductComments(models.Model):
     class StatusChoice(models.TextChoices):
@@ -279,7 +290,9 @@ class ProductComments(models.Model):
     parent = models.ForeignKey(
         "self", on_delete=models.CASCADE, null=True, blank=True, related_name="replies"
     )
-    body = models.TextField(max_length=1000, null=True, help_text="Write your comment here.")
+    body = models.TextField(
+        max_length=1000, null=True, help_text="Write your comment here."
+    )
     rating = models.OneToOneField(
         Rating, on_delete=models.SET_NULL, null=True, blank=True, related_name="comment"
     )
@@ -312,7 +325,9 @@ class PostComments(models.Model):
 
     author = models.ForeignKey(User, on_delete=models.CASCADE)
     post = models.ForeignKey(Post, related_name="comments", on_delete=models.CASCADE)
-    body = models.TextField(max_length=1000, null=True, help_text="Write your comment here.")
+    body = models.TextField(
+        max_length=1000, null=True, help_text="Write your comment here."
+    )
     parent = models.ForeignKey(
         "self", on_delete=models.CASCADE, null=True, blank=True, related_name="replies"
     )
@@ -329,7 +344,7 @@ class PostComments(models.Model):
 
     def __str__(self):
         return f"{self.author.username} commented on {self.post.title}"
-    
+
     @property
     def is_reply(self):
         return self.parent is not None
@@ -452,6 +467,11 @@ class Sold(models.Model):
         max_length=1,
     )
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Store original status for comparison in signal
+        self._original_send_status = self.send_status if self.pk else None
+
     def save(self, *args, **kwargs):
         if not self.follow_up_code:
             self.follow_up_code = self.generate_followup_code()
@@ -470,7 +490,7 @@ class Sold(models.Model):
         uses Django's built-in functionality to retrieve
         the human-readable label for a field defined with 'choices'.
         """
-        return self.get_send_status_display()
+        return self.get_send_status_display()  # type: ignore
 
     class Meta:
         verbose_name_plural = "Sold Orders"
