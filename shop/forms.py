@@ -15,7 +15,7 @@ class CheckoutForm(forms.Form):
             attrs={
                 "class": "form-control",
                 "id": "input-address",
-                "placeholder": "آدرس",
+                "placeholder": "آدرس کامل پستی",
             }
         ),
     )
@@ -26,7 +26,8 @@ class CheckoutForm(forms.Form):
             attrs={
                 "class": "form-control",
                 "id": "input-post-code",
-                "placeholder": "کد پستی",
+                "placeholder": "کد پستی ۱۰ رقمی",
+                "dir": "ltr",
             }
         ),
     )
@@ -47,7 +48,6 @@ class CheckoutForm(forms.Form):
             attrs={
                 "class": "form-control",
                 "id": "input-state",
-                "placeholder": "استان",
             }
         ),
     )
@@ -59,35 +59,45 @@ class CheckoutForm(forms.Form):
                 "rows": "4",
                 "class": "form-control",
                 "id": "confirm_comment",
+                "placeholder": "توضیحات سفارش (اختیاری)",
             }
         ),
     )
 
     def __init__(self, *args, **kwargs):
-        self.user = kwargs.pop('user', None)
-        # Accept a 'profile' parameter to pre-fill fields from the user's profile
-        address = kwargs.pop("address", None)
+        self.user = kwargs.pop("user", None)
         super().__init__(*args, **kwargs)
-        # Pre-fill fields with data from the profile if provided
-        
-        if address:
-            for data in address:
-                self.fields["postal_address"].initial = data.postal_address
-                self.fields["postal_code"].initial = data.postal_code
-                self.fields["city"].initial = data.city
 
-        # Dynamically set state choices from the database
-        self.fields["state"].choices = [
+        # Dynamically set state choices
+        self.fields["state"].choices = [("", "انتخاب استان")] + [
             (state.id, state.name) for state in States.objects.all()
         ]
 
     def clean_postal_code(self):
         data = self.cleaned_data["postal_code"]
+
+        # Convert Persian/Arabic digits to English
+        persian_digits = "۰۱۲۳۴۵۶۷۸۹"
+        arabic_digits = "٠١٢٣٤٥٦٧٨٩"
+        for i, digit in enumerate(persian_digits):
+            data = data.replace(digit, str(i))
+        for i, digit in enumerate(arabic_digits):
+            data = data.replace(digit, str(i))
+
+        # Remove spaces and dashes
+        data = data.replace(" ", "").replace("-", "")
+
         if not data.isdigit():
             raise ValidationError(_("کد پستی فقط شامل اعداد است."))
         if len(data) != 10:
-            raise ValidationError(_("کد پستی باید 10 رقم باشد."))
+            raise ValidationError(_("کد پستی باید ۱۰ رقم باشد."))
         return data
+
+    def clean_state(self):
+        state = self.cleaned_data.get("state")
+        if not state:
+            raise ValidationError(_("لطفاً استان را انتخاب کنید."))
+        return state
 
 
 class PriceFilter(forms.Form):
