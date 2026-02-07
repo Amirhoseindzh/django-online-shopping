@@ -1,9 +1,10 @@
 {% extends 'main/base.html' %}
 {% load static %}
+{% load l10n %}
+{% load humanize %}
 
-{% block department %}
-    {% include 'main/includes/department_not_open.html' %}
-{% endblock %}
+{% block title %}{{block.super}} برند ها {% endblock %}
+
 
 {% block body %}
 
@@ -39,7 +40,6 @@
                     <div class="block-products-brand text-center">
                         <a href="{% url 'BrandListView' i.slug %}">
                             <div class="products-brand-image-row">
-                                <!-- Improved Image Handling -->
                                 <img 
                                     src="{{ i.logo.url }}" 
                                     alt="{{ i.name }}" 

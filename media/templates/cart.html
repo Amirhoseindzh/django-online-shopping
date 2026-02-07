@@ -1,233 +1,299 @@
 {% extends 'main/base.html' %}
 {% load static %}
+{% load humanize %}
 
-{% block title %}{{block.super}} سبد خرید {% endblock %}
-
+{% block title %}{{ block.super }} سبد خرید {% endblock %}
 
 {% block body %}
-		<!-- site__body -->
-		<div class="site__body">
-			<div class="page-header">
-				<div class="page-header__container container">
-					<div class="page-header__breadcrumb">
-						<nav aria-label="breadcrumb">
-							<ol class="breadcrumb">
-								<li class="breadcrumb-item"><a href="{% url 'index' %}">خانه</a>
-									<svg class="breadcrumb-arrow" width="6px" height="9px">
-										<use xlink:href="{% static 'images/sprite.svg' %}#arrow-rounded-right-6x9"></use>
-									</svg>
-								</li>
-								
-								<li class="breadcrumb-item active" aria-current="page">سبد خرید</li>
-							</ol>
-						</nav>
-					</div>
-					<div class="page-header__title">
-						<h1>سبد خرید</h1></div>
-				</div>
-			</div>
-			<div class="cart block">
-				<form method = "post">
-				{% csrf_token %}
-				<div class="container">
-					<table class="cart__table cart-table">
-						<thead class="cart-table__head">
-							<tr class="cart-table__row">
-								<th class="cart-table__column cart-table__column--image" >تصویر</th>
-								<th class="cart-table__column cart-table__column--product">محصول</th>
-								<th class="cart-table__column cart-table__column--price">قیمت</th>
-								<th class="cart-table__column cart-table__column--quantity">تعداد</th>
-								<th class="cart-table__column cart-table__column--total">جمع کل</th>
-								<th class="cart-table__column cart-table__column--remove"></th>
-							</tr>
-						</thead>
-						<tbody class="cart-table__body">
-							{% for i in carts %}
-							<tr class="cart-table__row align-middle" >
-								<!-- Product Image -->
-								<td class="cart-table__column cart-table__column--image text-center" style="border: 1px solid #ddd; padding: 1px;">
-									<a href="{% url 'KalaDetailView' i.product.slug %}">
-										<img 
-											src="{{ i.product.pic0.url }}" 
-											alt="{{ i.product.name }}" 
-											title="{{ i.product.name }}" 
-											class="img-thumbnail rounded" 
-											style="width: 100px; height: 80px; object-fit: cover; border-radius: 1px;">
-									</a>
-								</td>
-						
-								<!-- Product Details -->
-								<td class="cart-table__column cart-table__column--product" >
-									<a href="{% url 'KalaDetailView' i.product.slug %}" class="cart-table__product-name text-dark fw-bold">
-										{{ i.product.name }}
-									</a>
-									<ul class="cart-table__options list-unstyled small text-muted mt-1">
-										<li><strong>رنگ:</strong> {{ i.color.name }}</li>
-										<li><strong>جنس:</strong> {{ i.material.name }}</li>
-										<li><strong>اندازه:</strong> {{ i.size.size_no }}</li>
-									</ul>
-								</td>
-						
-								<!-- Price -->
-								<td class="cart-table__column cart-table__column--price text-center text-success fw-bold" data-title="قیمت">
-									{% if i.seller.off == 0 %}
-										<span class="new-price">{{ i.total }}</span>
-									{% else %}
-									<span class="product-card__new-price">{% widthratio i.seller.new_price 1 i.count %} تومان</span>
-									{% endif %}
-									{% if i.seller.off == 0 %}
-									{% else %}
-									<span  class="product-card__old-price">{{ i.total }} تومان</span>
-									{% endif %}
+<!-- site__body -->
+<div class="site__body">
+    <div class="page-header">
+        <div class="page-header__container container">
+            <div class="page-header__breadcrumb">
+                <nav aria-label="breadcrumb">
+                    <ol class="breadcrumb">
+                        <li class="breadcrumb-item">
+                            <a href="{% url 'index' %}">خانه</a>
+                            <svg class="breadcrumb-arrow" width="6px" height="9px">
+                                <use xlink:href="{% static 'images/sprite.svg' %}#arrow-rounded-right-6x9"></use>
+                            </svg>
+                        </li>
+                        <li class="breadcrumb-item active" aria-current="page">سبد خرید</li>
+                    </ol>
+                </nav>
+            </div>
+            <div class="page-header__title">
+                <h1>سبد خرید</h1>
+            </div>
+        </div>
+    </div>
 
-								</td>
-						
-								<!-- Quantity with Update Button -->
-								<td class="cart-table__column cart-table__column--quantity" data-title="تعداد">
-									<form method="POST" action="{% url 'cart' %}" class="d-flex flex-column align-items-center gap-2">
-										{% csrf_token %}
-										<input type="hidden" name="update" value="update">
-										<input type="hidden" name="cart_id" value="{{ i.id }}">
-										<div class="input-group input-group-sm" style="max-width: 120px;">
-											<input 
-												class="form-control text-center border-primary" 
-												type="number" 
-												name="quantity" 
-												min="1" 
-												max="{{ i.seller.instock }}" 
-												value="{{ i.count }}" 
-												style="width: 50px;">
-										</div>
-										<button 
-											type="submit" 
-											class="btn btn-primary btn-sm mt-1 w-100">
-											تغییر
-										</button>
-									</form>
-								</td>
-						
-								<!-- Total -->
-								<td class="cart-table__column cart-table__column--total text-center fw-bold text-primary" data-title="جمع کل">
-									{{ i.finally_price }} تومان
-								</td>
-						
-								<!-- Remove Button -->
-								<td class="cart-table__column cart-table__column--remove text-center">
-									<form method="POST" action="{% url 'cart'%}">
-										{% csrf_token %}
-										<input type="hidden" name="Delete" value="delete">
-										<input type="hidden" name="cart_id" value="{{ i.id }}">
-										<button type="submit" class="btn btn-danger btn-sm" title="حذف">
-											<svg width="14px" height="14px" class="align-middle">
-												<use xlink:href="{% static 'images/sprite.svg' %}#cross-12"></use>
-											</svg>
-										</button>
-									</form>
-								</td>
-							</tr>
-							{% endfor %}
-						</tbody>											
-					</table>	
-					
-					<div class="row justify-content-end pt-5">
-						<div class="col-12 col-md-7 col-lg-6 col-xl-5">
-							<div class="card">
-								<div class="card-body">
-									<h3 class="card-title">مجموع سبد</h3>
-									<table class="cart__totals">
-										<thead class="cart__totals-header">
-											<tr>
-												<th>جمع جزء</th>
-												<td>{{ finalPrice }} تومان</td>
-											</tr>
-										</thead>
-										<tbody class="cart__totals-body">
-											<tr>
-												<th>حمل و نقل</th>
-												<td>{{ sendCost }} تومان
-													<div class="cart__calc-shipping"></div>
-												</td>
-											</tr>
-											<tr>
-												<th>کپن تخفیف</th>
-												<td>{{ coupon }} تومان</td>
-											</tr>
-											<tr>
-												<th>مالیات</th>
-												<td>{{ tax }} تومان</td>
-											</tr>
-										</tbody>
-										<tfoot class="cart__totals-footer">
-											<tr>
-												<th>جمع کل</th>
-												<td>{{ toPay }} تومان</td>
-											</tr>
-										</tfoot>
-									</table><a class="btn btn-primary btn-xl btn-block cart__checkout-button" href="{% url 'checkout' %}">پرداخت</a></div>
-							</div>
-						</div>
-					</div>
-				</div>
-				</form>
-			</div>
-		</div>
-		<!-- site__body / end -->
-	<script>
-		function refresh(input, slug) {
-			const count = parseInt(input.value, 10); // Get quantity value
-			const price = parseFloat(input.getAttribute('data-price')); // Get price
-			const off = parseFloat(input.getAttribute('data-off')); // Get discount
-		
-			// Calculate total price after discount
-			const total = count * price * (1 - off);
-		
-			// Update the total display for the specific product
-			document.getElementById(`total-${slug}`).innerText = total.toFixed(2);
-		
-			// Optional: Send an AJAX request to update the backend
-			updateCart(slug, count);
-		}
-		
-		function increment(slug) {
-			const input = document.querySelector(`input[name="quantity"][data-slug="${slug}"]`);
-			const max = parseInt(input.getAttribute('max'), 10);
-			let count = parseInt(input.value, 10);
-		
-			if (count < max) {
-				input.value = ++count; // Increment quantity
-				refresh(input, slug); // Refresh total
-			}
-		}
-		
-		function decrement(slug) {
-			const input = document.querySelector(`input[name="quantity"][data-slug="${slug}"]`);
-			const min = parseInt(input.getAttribute('min'), 10);
-			let count = parseInt(input.value, 10);
-		
-			if (count > min) {
-				input.value = --count; // Decrement quantity
-				refresh(input, slug); // Refresh total
-			}
-		}
-		
-		function updateCart(slug, quantity) {
-			fetch("/update-cart/", {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					"X-CSRFToken": "{{ csrf_token }}"
-				},
-				body: JSON.stringify({ product_slug: slug, quantity: quantity })
-			})
-			.then(response => response.json())
-			.then(data => {
-				if (!data.success) {
-					alert(data.error || "خطایی در بروزرسانی سبد خرید رخ داد.");
-				}
-			})
-			.catch(error => console.error("Error updating cart:", error));
-		}
-		
-	</script>
+    <!-- Messages -->
+    {% if messages %}
+    <div class="container mt-3">
+        {% for message in messages %}
+        <div class="alert alert-{{ message.tags|default:'info' }} alert-dismissible fade show" role="alert">
+            {{ message }}
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="cart block">
+        <div class="container">
+            <table class="cart__table cart-table">
+                <thead class="cart-table__head">
+                    <tr class="cart-table__row">
+                        <th class="cart-table__column cart-table__column--image">تصویر</th>
+                        <th class="cart-table__column cart-table__column--product">محصول</th>
+                        <th class="cart-table__column cart-table__column--price">قیمت</th>
+                        <th class="cart-table__column cart-table__column--quantity">تعداد</th>
+                        <th class="cart-table__column cart-table__column--total">جمع کل</th>
+                        <th class="cart-table__column cart-table__column--remove"></th>
+                    </tr>
+                </thead>
+                <tbody class="cart-table__body">
+                    {% for item in carts %}
+                    <tr class="cart-table__row align-middle">
+                        <!-- Product Image -->
+                        <td class="cart-table__column cart-table__column--image text-center">
+                            <a href="{% url 'KalaDetailView' item.product_slug %}">
+                                <img src="{{ item.product_image }}" 
+                                    alt="{{ item.product_name }}"
+                                    class="img-thumbnail rounded"
+                                    style="width: 100px; height: 80px; object-fit: cover;">
+                            </a>
+                        </td>
+
+                        <!-- Product Details -->
+                        <td class="cart-table__column cart-table__column--product">
+                            <a href="{% url 'KalaDetailView' item.product_slug %}" class="cart-table__product-name text-dark fw-bold">
+                                {{ item.product_name }}
+                            </a>
+                            <ul class="cart-table__options list-unstyled small text-muted mt-1">
+                                <li><strong>رنگ:</strong> {{ item.color_name }}</li>
+                                <li><strong>جنس:</strong> {{ item.material_name }}</li>
+                                <li><strong>اندازه:</strong> {{ item.size }}</li>
+                            </ul>
+                        </td>
+
+                        <!-- Price -->
+                        <td class="cart-table__column cart-table__column--price text-center" data-title="قیمت">
+                            {% if item.seller_discount > 0 %}
+                                <span class="product-card__new-price text-success fw-bold">
+                                    {{ item.seller_new_price|floatformat:0|intcomma }} تومان
+                                </span>
+                                <br>
+                                <span class="product-card__old-price text-muted text-decoration-line-through small">
+                                    {{ item.seller_price|floatformat:0|intcomma }} تومان
+                                </span>
+                            {% else %}
+                                <span class="new-price text-success fw-bold">
+                                    {{ item.seller_price|floatformat:0|intcomma }} تومان
+                                </span>
+                            {% endif %}
+                        </td>
+
+                        <!-- Quantity with Update Button -->
+                        <td class="cart-table__column cart-table__column--quantity" data-title="تعداد">
+                            <form method="post" action="{% url 'cart' %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="update" value="update">
+                                <input type="hidden" name="cart_id" value="{{ item.id }}">
+                                <div class="input-group input-group-sm" style="max-width: 120px;">
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" 
+                                            onclick="decrementQty(this)">-</button>
+                                    <input 
+                                        class="form-control text-center border-primary quantity-input" 
+                                        type="number" 
+                                        name="quantity" 
+                                        min="1"
+                                        max="99"
+                                        value="{{ item.count }}" 
+                                        style="width: 50px;">
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" 
+                                            onclick="incrementQty(this)">+</button>
+                                </div>
+                                <button 
+                                    type="submit" 
+                                    class="btn btn-primary btn-sm mt-1 w-100">
+                                    بروزرسانی
+                                </button>
+                            </form>
+                        </td>
+
+                        <!-- Total -->
+                        <td class="cart-table__column cart-table__column--total text-center fw-bold text-primary" data-title="جمع کل">
+                            {{ item.finally_price|floatformat:0|intcomma }} تومان
+                            {% if item.savings > 0 %}
+                            <br>
+                            <small class="text-success">
+                                {{ item.savings|floatformat:0|intcomma }} تومان سود شما
+                            </small>
+                            {% endif %}
+                        </td>
+
+                        <!-- Remove Button -->
+                        <td class="cart-table__column cart-table__column--remove text-center">
+                            <form method="post" action="{% url 'cart' %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="delete" value="delete">
+                                <input type="hidden" name="cart_id" value="{{ item.id }}">
+                                <button type="submit" class="btn btn-danger btn-sm" 
+                                        title="حذف"
+                                        onclick="return confirm('آیا از حذف این محصول مطمئن هستید؟')">
+                                    <svg width="14px" height="14px" class="align-middle">
+                                        <use xlink:href="{% static 'images/sprite.svg' %}#cross-12"></use>
+                                    </svg>
+                                </button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="6" class="text-center py-5">
+                            <p class="text-muted">سبد خرید شما خالی است.</p>
+                            <a href="{% url 'index' %}" class="btn btn-primary">بازگشت به فروشگاه</a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+
+            {% if carts %}
+            <div class="row justify-content-between pt-5">
+                <!-- Coupon Section -->
+                <div class="col-12 col-md-5 col-lg-4 mb-4">
+                    <div class="card">
+                        <div class="card-body">
+                            <h5 class="card-title">کد تخفیف</h5>
+                            {% if coupon_code %}
+                                <div class="alert alert-success d-flex justify-content-between align-items-center">
+                                    <span>کد <strong>{{ coupon_code }}</strong> اعمال شده</span>
+                                    <form method="post" action="{% url 'cart' %}" class="d-inline">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="removeCoupon" value="1">
+                                        <button type="submit" class="btn btn-sm btn-outline-danger">حذف</button>
+                                    </form>
+                                </div>
+                            {% else %}
+                                <form method="post" action="{% url 'cart' %}">
+                                    {% csrf_token %}
+                                    <div class="input-group">
+                                        <input type="text" 
+                                               name="couponCode" 
+                                               class="form-control" 
+                                               placeholder="کد تخفیف را وارد کنید">
+                                        <button type="submit" 
+                                                name="applyCoupon" 
+                                                value="1" 
+                                                class="btn btn-secondary">
+                                            اعمال
+                                        </button>
+                                    </div>
+                                </form>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Cart Totals -->
+                <div class="col-12 col-md-7 col-lg-6 col-xl-5">
+                    <div class="card">
+                        <div class="card-body">
+                            <h3 class="card-title">مجموع سبد خرید</h3>
+                            <table class="cart__totals table">
+                                <tbody class="cart__totals-body">
+                                    <tr>
+                                        <th>جمع کل محصولات</th>
+                                        <td class="text-start">{{ finalPrice|floatformat:0|intcomma }} تومان</td>
+                                    </tr>
+                                    {% if savings > 0 %}
+                                    <tr class="text-success">
+                                        <th>سود شما از تخفیفات</th>
+                                        <td class="text-start">{{ savings|floatformat:0|intcomma }} تومان</td>
+                                    </tr>
+                                    {% endif %}
+                                    {% if coupon > 0 %}
+                                    <tr class="text-success">
+                                        <th>تخفیف کوپن</th>
+                                        <td class="text-start">-{{ coupon|floatformat:0|intcomma }} تومان</td>
+                                    </tr>
+                                    {% endif %}
+                                    <tr>
+                                        <th>هزینه ارسال</th>
+                                        <td class="text-start">
+                                            {% if sendCost > 0 %}
+                                                {{ sendCost|floatformat:0|intcomma }} تومان
+                                            {% else %}
+                                                <span class="text-success">رایگان</span>
+                                            {% endif %}
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <th>مالیات (۹٪)</th>
+                                        <td class="text-start">{{ tax|floatformat:0|intcomma }} تومان</td>
+                                    </tr>
+                                </tbody>
+                                <tfoot class="cart__totals-footer">
+                                    <tr class="fw-bold fs-5">
+                                        <th>مبلغ قابل پرداخت</th>
+                                        <td class="text-start text-primary">{{ toPay|floatformat:0|intcomma }} تومان</td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                            
+                            {% if sendCost > 0 %}
+                            <div class="alert alert-info small">
+                                <i class="fas fa-info-circle"></i>
+                                برای ارسال رایگان، {{ 500000|intcomma|floatformat:0 }} تومان دیگر خرید کنید.
+                            </div>
+                            {% endif %}
+                            
+                            <a class="btn btn-primary btn-xl btn-block cart__checkout-button w-100" 
+                               href="{% url 'checkout' %}">
+                                ادامه و پرداخت
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+<!-- site__body / end -->
+
+<script>
+function incrementQty(button) {
+    const input = button.parentElement.querySelector('.quantity-input');
+    const max = parseInt(input.getAttribute('max')) || 99;
+    let value = parseInt(input.value) || 1;
+    
+    if (value < max) {
+        input.value = value + 1;
+    }
+}
+
+function decrementQty(button) {
+    const input = button.parentElement.querySelector('.quantity-input');
+    const min = parseInt(input.getAttribute('min')) || 1;
+    let value = parseInt(input.value) || 1;
+    
+    if (value > min) {
+        input.value = value - 1;
+    }
+}
+
+// Prevent form submission on Enter in quantity field
+document.querySelectorAll('.quantity-input').forEach(input => {
+    input.addEventListener('keypress', function(e) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            this.closest('form').submit();
+        }
+    });
+});
+</script>
 {% endblock %}
-		

@@ -1,508 +1,682 @@
 {% extends 'main/base.html' %}
 {% load static %}
+{% load humanize %}
 
-{% block title %}{{block.super}} دسته بندی {% endblock %}
+{% block title %}{{ block.super }}{% if cate %}{{ cate.name }}{% elif brand %}{{ brand.name }}{% else %}فروشگاه{% endif %}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/category.css' %}">
+{% endblock %}
 
 {% block body %}
-		<!-- site__body -->
-		<div class="site__body">
-			<div class="page-header">
-				<div class="page-header__container container">
-					<div class="page-header__breadcrumb">
-						<nav aria-label="breadcrumb">
-							<ol class="breadcrumb">
-								<li class="breadcrumb-item"><a href="{% url 'index' %}">خانه</a>
-									<svg class="breadcrumb-arrow" width="6px" height="9px">
-										<use xlink:href="{% static 'images/sprite.svg' %}#arrow-rounded-right-6x9"></use>
-									</svg>
-								</li>
-								
-								{% if cate %}
-								<li class="breadcrumb-item active" aria-current="page" ><a href={% url 'CategoryListView' cate.slug %}>{{ cate.name }}</a></li>
-								{% elif brand %}
-    							<li class="breadcrumb-item active" aria-current="page" ><a href={% url 'BrandListView' brand.slug %}>{{ brand.name }}</a></li>
-    							{% else %}
-								{% endif %}
-							</ol>
-						</nav>
-					</div>
-					<div class="page-header__title">
-						<h1>
-						{% if cate %}
-							{{ cate.name }}
-						{% else %}
-							{{ brand.name }}
-						{% endif %}
-						</h1>
-					</div>
-				</div>
-			</div>
-			<div class="container">
-				<div class="shop-layout shop-layout--sidebar--start">
-					<div class="shop-layout__sidebar">
-						<div class="block block-sidebar">
-							<div class="block-sidebar__item">
-								<div class="widget-filters widget" data-collapse data-collapse-opened-class="filter--opened">
-									<h4 class="widget__title">فیلتر ها</h4>
-									<div class="widget-filters__list">
-										<!-- Categories Filter -->
-										<div class="widget-filters__item">
-											<div class="filter filter--opened" data-collapse-item>
-												<button type="button" class="filter__title" data-collapse-trigger>دسته ها
-													<svg class="filter__arrow" width="12px" height="7px">
-														<use xlink:href="{% static 'images/sprite.svg' %}#arrow-rounded-down-12x7"></use>
-													</svg>
-												</button>
-												<div class="filter__body" data-collapse-content>
-													<div class="filter__container">
-														<div class="filter-categories">
-															{% for category in categories %}
-															<ul class="filter-categories__list">
-																<li class="filter-categories__item filter-categories__item">
-																	<svg class="filter-categories__arrow" width="6px" height="9px">
-																		<use xlink:href="{% static 'images/sprite.svg' %}#arrow-rounded-left-6x9"></use>
-																	</svg> 
-																	<span>
-																		<a href="{% if cate %}{% url 'CategoryListView' category.slug %}{% endif %}">{{ category.name }}</a>
-																	</span>
-																	<span class="filter-list__counter" style="margin-right: auto;">{{category.Category.count}}</span>
-																</li>
-															</ul>
-															{% endfor %}
-														</div>
-													</div>
-												</div>
-											</div>
-										</div>
-										
-										<!-- Price Filter -->
-										<div class="widget-filters__item">
-											<div class="filter filter--opened" data-collapse-item>
-												<button type="button" class="filter__title" data-collapse-trigger>قیمت
-													<svg class="filter__arrow" width="12px" height="7px">
-														<use xlink:href="{% static 'images/sprite.svg' %}#arrow-rounded-down-12x7"></use>
-													</svg>
-												</button>
-												<div class="filter__body" data-collapse-content>
-													<div class="filter__container">
-														<div class="filter-price" data-min="5000" data-max="500000000" data-from="25000" data-to="110000">
-															<div class="filter-price__slider"></div>
-															<div class="filter-price__title">
-																<span class="filter-price__min-value"></span> تومان - <span class="filter-price__max-value"></span> تومان
-															</div>
-														</div>
-													</div>
-												</div>
-											</div>
-										</div>
-										
-										<!-- Brands Filter -->
-										<div class="widget-filters__item">
-											<div class="filter filter--opened" data-collapse-item>
-												<button type="button" class="filter__title" data-collapse-trigger>برند
-													<svg class="filter__arrow" width="12px" height="7px">
-														<use xlink:href="{% static 'images/sprite.svg' %}#arrow-rounded-down-12x7"></use>
-													</svg>
-												</button>
-												<div class="filter__body" data-collapse-content>
-													<div class="filter__container">
-														<div class="filter-list">
-															<div class="filter-list__list">
-																{% for brand in brands %}
-																<label class="filter-list__item">
-																	<span class="filter-list__input input-check">
-																		<span class="input-check__body">
-																			<input class="input-check__input" type="checkbox"> 
-																			<span class="input-check__box"></span>
-																			<svg class="input-check__icon" width="9px" height="7px">
-																				<use xlink:href="{% static 'images/sprite.svg' %}#check-9x7"></use>
-																			</svg>
-																		</span>
-																	</span>
-																	<span class="filter-list__title">
-																		<a href="{% if cate %}{% url 'BrandCategory' cate.slug brand.slug %}{% else %}{% url 'BrandListView' brand.slug %}{% endif %}">{{ brand.name }}</a>
-																	</span>
-																	<span class="filter-list__counter">{{ brand.brand.count }}</span>
-																</label>
-																{% endfor %}
-															</div>
-														</div>
-													</div>
-												</div>
-											</div>
-										</div>
-										
-										<!-- Colors Filter -->
-										<div class="widget-filters__item">
-											<div class="filter filter--opened" data-collapse-item>
-												<button type="button" class="filter__title" data-collapse-trigger>رنگ
-													<svg class="filter__arrow" width="12px" height="7px">
-														<use xlink:href="{% static 'images/sprite.svg' %}#arrow-rounded-down-12x7"></use>
-													</svg>
-												</button>
-												<div class="filter__body" data-collapse-content>
-													<div class="filter__container">
-														<div class="filter-color">
-															<form id="color-filter-form" action="" method="get">
-																<div class="filter-color__list">
-																	{% for color in colors %}
-																	<label class="filter-color__item">
-																		<span class="filter-color__check input-check-color" style="color: {{ color.name }};">
-																			<label class="input-check-color__body">
-																				<input class="input-check-color__input" type="checkbox" name="color" value="{{ color.id }}"
-																					{% if color.id in selected_colors %}checked{% endif %} 
-																					onchange="document.getElementById('color-filter-form').submit()"> 
-																				<span class="input-check-color__box"></span>
-																				<svg class="input-check-color__icon" width="12px" height="9px">
-																					<use xlink:href="{% static 'images/sprite.svg' %}#check-12x9"></use>
-																				</svg>
-																				<span class="input-check-color__stick"></span>
-																			</label>
-																		</span>
-																	</label>
-																	{% endfor %}
-																</div>
-															</form>
-															
-														</div>
-													</div>
-												</div>
-											</div>
-										</div>
-								
-									</div>
-									
-									<!-- Filter Actions -->
-									<div class="widget-filters__actions d-flex">
-										<button class="btn btn-primary btn-sm">فیلتر</button>
-										<button class="btn btn-secondary btn-sm">بازنشانی</button>
-									</div>
-								</div>
-								
-							</div>
-							<div class="block-sidebar__item d-none d-lg-block">
-								<div class="widget-products widget">
-									<h4 class="widget__title">محصولات جدید</h4>
-									<div class="widget-products__list">
-										{% for k in kalas %}
-										<div class="widget-products__item">
-											<div class="widget-products__image">
-												<a href="{% url 'KalaDetailView' k.slug %}">
-													<img src="{{ k.pic0.url }}" alt="{{ k.name }}" title="{{ k.name }}" class="img-responsive" />
-												</a>
-											</div>
-											<div class="widget-products__info">
-												<div class="widget-products__name"><a href="{% url 'KalaDetailView' k.slug %}">{{ k.name }}</a></div>
-												{% for i in k.kala_instance.all %}
-												<div class="product-card__prices">
-													{% if i.off == 0 %}
-														<span class="new-price">{{ i.new_price }}</span>
-													{% else %}
-														<span class="product-card__new-price">{{ i.new_price }} تومان</span>
-														<span class="product-card__old-price">{{ i.price }} تومان</span>
-													{% endif %}
-												</div>
-												{% endfor %}
-											</div>
-										</div>
-										{% endfor %}
-									</div>
-								</div>
-								
-							</div>
-						</div>
-					</div>
-					<div class="shop-layout__content">
-						<div class="block">
-							<div class="products-view">
-								<div class="products-view__options">
-									<div class="view-options">
-										<div class="view-options__layout">
-											<div class="layout-switcher">
-												<div class="layout-switcher__list">
-													<button data-layout="grid-3-sidebar" data-with-features="false" title="Grid" type="button" class="layout-switcher__button layout-switcher__button--active">
-														<svg width="16px" height="16px">
-															<use xlink:href="{% static 'images/sprite.svg' %}#layout-grid-16x16"></use>
-														</svg>
-													</button>
-													<button data-layout="grid-3-sidebar" data-with-features="true" title="Grid With Features" type="button" class="layout-switcher__button">
-														<svg width="16px" height="16px">
-															<use xlink:href="{% static 'images/sprite.svg' %}#layout-grid-with-details-16x16"></use>
-														</svg>
-													</button>
-													<button data-layout="list" data-with-features="false" title="List" type="button" class="layout-switcher__button">
-														<svg width="16px" height="16px">
-															<use xlink:href="{% static 'images/sprite.svg' %}#layout-list-16x16"></use>
-														</svg>
-													</button>
-												</div>
-											</div>
-										</div>
-										<div class="view-options__legend">در حال نمایش 6 از 98 محصول</div>
-										<div class="view-options__divider"></div>
-										<div class="view-options__control">
-											<label for="">مرتب‌سازی بر اساس</label>
-											<div>
-												<select class="form-control form-control-sm" name="" id="">
-													<option value="">پیش فرض</option>
-													<option value="">نام (صعودی)</option>
-												</select>
-											</div>
-										</div>
-										<div class="view-options__control">
-											<label for="">نمایش</label>
-											<div>
-												<select class="form-control form-control-sm" name="" id="">
-													<option value="">12</option>
-													<option value="">24</option>
-												</select>
-											</div>
-										</div>
-									</div>
-								</div>
-								<div class="products-view__list products-list" data-layout="grid-3-sidebar" data-with-features="false">
-									<div class="products-list__body">
-									{% if kalas %}
-										{% for k in kalas %}
-										<div class="products-list__item">
-											<div class="product-card">
-												<button class="product-card__quickview" type="button">
-													<svg width="16px" height="16px">
-														<use xlink:href="{% static 'images/sprite.svg' %}#quickview-16"></use>
-													</svg> <span class="fake-svg-icon"></span></button>
-												<div class="product-card__badges-list">
-													<div class="product-card__badge product-card__badge--new">جدید</div>
-												</div>
-												<div class="product-card__image">
-													<a href="{% url 'KalaDetailView' k.slug %}"><img src='{{ k.pic0.url }}' alt='{{ k.name }}' title='{{ k.name }}' class="img-responsive" /></a>
-												</div>
-												<div class="product-card__info">
-													<div class="product-card__name"><a href="{% url 'KalaDetailView' k.slug %}"> {{ k.name }} </a></div>
-													<div class="product-card__rating">
-														<div class="rating">
-															<div class="rating__body">
-																<svg class="rating__star rating__star--active" width="13px" height="12px">
-																	<g class="rating__fill">
-																		<use xlink:href="{% static 'images/sprite.svg' %}#star-normal"></use>
-																	</g>
-																	<g class="rating__stroke">
-																		<use xlink:href="{% static 'images/sprite.svg' %}#star-normal-stroke"></use>
-																	</g>
-																</svg>
-																<div class="rating__star rating__star--only-edge rating__star--active">
-																	<div class="rating__fill">
-																		<div class="fake-svg-icon"></div>
-																	</div>
-																	<div class="rating__stroke">
-																		<div class="fake-svg-icon"></div>
-																	</div>
-																</div>
-																<svg class="rating__star rating__star--active" width="13px" height="12px">
-																	<g class="rating__fill">
-																		<use xlink:href="{% static 'images/sprite.svg' %}#star-normal"></use>
-																	</g>
-																	<g class="rating__stroke">
-																		<use xlink:href="{% static 'images/sprite.svg' %}#star-normal-stroke"></use>
-																	</g>
-																</svg>
-																<div class="rating__star rating__star--only-edge rating__star--active">
-																	<div class="rating__fill">
-																		<div class="fake-svg-icon"></div>
-																	</div>
-																	<div class="rating__stroke">
-																		<div class="fake-svg-icon"></div>
-																	</div>
-																</div>
-																<svg class="rating__star rating__star--active" width="13px" height="12px">
-																	<g class="rating__fill">
-																		<use xlink:href="{% static 'images/sprite.svg' %}#star-normal"></use>
-																	</g>
-																	<g class="rating__stroke">
-																		<use xlink:href="{% static 'images/sprite.svg' %}#star-normal-stroke"></use>
-																	</g>
-																</svg>
-																<div class="rating__star rating__star--only-edge rating__star--active">
-																	<div class="rating__fill">
-																		<div class="fake-svg-icon"></div>
-																	</div>
-																	<div class="rating__stroke">
-																		<div class="fake-svg-icon"></div>
-																	</div>
-																</div>
-																<svg class="rating__star rating__star--active" width="13px" height="12px">
-																	<g class="rating__fill">
-																		<use xlink:href="{% static 'images/sprite.svg' %}#star-normal"></use>
-																	</g>
-																	<g class="rating__stroke">
-																		<use xlink:href="{% static 'images/sprite.svg' %}#star-normal-stroke"></use>
-																	</g>
-																</svg>
-																<div class="rating__star rating__star--only-edge rating__star--active">
-																	<div class="rating__fill">
-																		<div class="fake-svg-icon"></div>
-																	</div>
-																	<div class="rating__stroke">
-																		<div class="fake-svg-icon"></div>
-																	</div>
-																</div>
-																<svg class="rating__star" width="13px" height="12px">
-																	<g class="rating__fill">
-																		<use xlink:href="{% static 'images/sprite.svg' %}#star-normal"></use>
-																	</g>
-																	<g class="rating__stroke">
-																		<use xlink:href="{% static 'images/sprite.svg' %}#star-normal-stroke"></use>
-																	</g>
-																</svg>
-																<div class="rating__star rating__star--only-edge">
-																	<div class="rating__fill">
-																		<div class="fake-svg-icon"></div>
-																	</div>
-																	<div class="rating__stroke">
-																		<div class="fake-svg-icon"></div>
-																	</div>
-																</div>
-															</div>
-														</div>
-														<div class="product-card__rating-legend">9 نقد و بررسی</div>
-													</div>
-													<ul class="product-card__features-list">
-														<li>
-															<span>اندازه:</span>
-															{% for size in k.size.all %}
-															<span> {{ size.id }},</span>
-															{% endfor %}
-														</li>
-														<li>
-															<span>رنگ:</span>
-															{% for color in k.color.all %}
-															<span>{{ color.name }},</span>
-															{% endfor %}
-														</li>
-														<li>
-															<span>جنس:</span>
-															{% for material in k.material.all %}
-															<span> {{ material.name }},</span>
-															{% endfor %}
-														</li>
-														<li>
-															<span>فروشنده:</span>
-															{% for seller in k.kala_instance.all %}
-															<span>{{ seller.seller }},</span>
-															{% endfor %}
-														</li>
-													</ul>
-												</div>
-												<div class="product-card__actions">
-													{% for instance in k.kala_instance.all %}
-													{% if instance.instock == 0 %}
-													{% else %}
-													<div class="product-card__prices">
-														
-														{% if instance.off == 0 %}
-														<span class="new-price">{{ instance.new_price }}</span>
-														{% else %}
-														<span class="product-card__new-price">{{ instance.new_price }} تومان</span>
-														{% endif %}
-														{% if instance.off == 0 %}
-														{% else %}
-														<span  class="product-card__old-price">{{ instance.price }} تومان</span>
-														{% endif %}
-													</div>
-													{% endif %}
-													{% endfor %}
+<div class="site__body">
+    
+    <!-- ============================================
+         BREADCRUMB & PAGE HEADER
+         ============================================ -->
+    <div class="page-header">
+        <div class="page-header__container container">
+            <div class="page-header__breadcrumb">
+                <nav aria-label="مسیر صفحه">
+                    <ol class="breadcrumb" itemscope itemtype="https://schema.org/BreadcrumbList">
+                        <li class="breadcrumb-item" itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+                            <a href="{% url 'index' %}" itemprop="item">
+                                <span itemprop="name">خانه</span>
+                            </a>
+                            <meta itemprop="position" content="1" />
+                            <svg class="breadcrumb-arrow" width="6" height="9" aria-hidden="true">
+                                <use xlink:href="{% static 'images/sprite.svg' %}#arrow-rounded-right-6x9"></use>
+                            </svg>
+                        </li>
+                        <li class="breadcrumb-item" itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+                            <a href="{% url 'index'  %}" itemprop="item">
+                                <span itemprop="name">فروشگاه</span>
+                            </a>
+                            <meta itemprop="position" content="2" />
+                            {% if cate or brand %}
+                            <svg class="breadcrumb-arrow" width="6" height="9" aria-hidden="true">
+                                <use xlink:href="{% static 'images/sprite.svg' %}#arrow-rounded-right-6x9"></use>
+                            </svg>
+                            {% endif %}
+                        </li>
+                        {% if cate %}
+                        <li class="breadcrumb-item active" aria-current="page" itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+                            <span itemprop="name">{{ cate.name }}</span>
+                            <meta itemprop="position" content="3" />
+                        </li>
+                        {% elif brand %}
+                        <li class="breadcrumb-item active" aria-current="page" itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+                            <span itemprop="name">{{ brand.name }}</span>
+                            <meta itemprop="position" content="3" />
+                        </li>
+                        {% endif %}
+                    </ol>
+                </nav>
+            </div>
+            <div class="page-header__title">
+                <h1>{% if cate %}{{ cate.name }}{% elif brand %}{{ brand.name }}{% else %}همه محصولات{% endif %}</h1>
+            </div>
+        </div>
+    </div>
 
-													<div class="product-card__buttons">
-														{% if user.is_authenticated %}
-														
-														{% for stock in k.kala_instance.all %}
-														{% if stock.instock != 0 %}
-															<button class="btn btn-primary product-card__addtocart" type="submit" id="button-cart" name='addCart'>افزودن به سبد</button>
-														{% else %}
-															<button type="submit" class="btn btn-danger btn-lg" disabled>ناموجود</button>
-														{% endif %}
-														{% endfor %}
-														
-													{% else %}
-														<a href={% url 'account_login' %}> <button type="button" id="Login" class="btn btn-primary btn-lg">افزودن به سبد</button></a>
-													{% endif %}
+    <!-- ============================================
+         SHOP CONTENT
+         ============================================ -->
+    <div class="container">
+        <div class="shop-layout shop-layout--sidebar--start">
+            
+            <!-- Mobile Filter Toggle Button -->
+            <button class="shop-layout__filter-toggle btn btn-primary d-lg-none" 
+                    type="button" 
+                    id="filterToggle"
+                    aria-label="نمایش فیلترها"
+                    aria-expanded="false"
+                    aria-controls="shopSidebar">
+                <svg width="20" height="20" fill="currentColor" aria-hidden="true">
+                    <use xlink:href="{% static 'images/sprite.svg' %}#filters-16"></use>
+                </svg>
+                <span>فیلترها</span>
+                {% if active_filters_count %}
+                <span class="badge bg-danger" aria-label="{{ active_filters_count }} فیلتر فعال">{{ active_filters_count }}</span>
+                {% endif %}
+            </button>
 
-													<input type='hidden'  name='kala' value="{{ k.id }}" >
-													<button type="submit"  class="btn btn-light btn-svg-icon btn-svg-icon--fake-svg product-card__wishlist" name="addWishlist" >
-														<svg width="16px" height="16px">
-															<use xlink:href="{% static 'images/sprite.svg' %}#wishlist-16"></use>
-														</svg> <span class="fake-svg-icon fake-svg-icon--wishlist-16"></span></button>
-														
-														<input type='hidden'  name='kala' value="{{ k.id }}" >
-														<button  type="submit"  class="btn btn-light btn-svg-icon btn-svg-icon--fake-svg product-card__compare"  name="addCompare" >
-															<svg width="16px" height="16px">
-																<use xlink:href="{% static 'images/sprite.svg' %}#compare-16"></use>
-															</svg> <span class="fake-svg-icon fake-svg-icon--compare-16"></span></button>
-													</div>
-												</div>
-											</div>
-										</div>
-										{% endfor %}
-									{% else %}
-									<center class="text-danger">کالایی در این دسته وجود ندارد.</center>
-					
-									{% endif %}	
-									</div>	
-								</div>
-								<div class="products-view__pagination">
-									{% if is_paginated %}
-									<ul class="pagination justify-content-center">
-										
-										{% if page_obj.has_previous %}
-										<li class="page-item">
-											<a class="page-link page-link--with-arrow" href="?page={{ page_obj.previous_page_number }}" aria-label="Previous">
-												<svg class="page-link__arrow page-link__arrow--left" aria-hidden="true" width="8px" height="13px">
-													<use xlink:href="{% static 'images/sprite.svg' %}#arrow-rounded-left-8x13"></use>
-												</svg>
-											</a>
-											{% else %}
-											<li class="page-item disabled">
-												<a class="page-link page-link--with-arrow" href="#" aria-label="Previous">
-													<svg class="page-link__arrow page-link__arrow--left" aria-hidden="true" width="8px" height="13px">
-														<use xlink:href="{% static 'images/sprite.svg' %}#arrow-rounded-left-8x13"></use>
-													</svg>
-												</a>
-											{% endif %}
-											</li>
-										</li>
-										{% for i in paginator.page_range %}
-      									{% if page_obj.number == i %} 
-										<li class="page-item active"><a class="page-link" href="#">{{ i }} <span class="sr-only">(کنونی)</span></a></li>
-										{% else %}
-										<li class="page-item"><a class="page-link" href="?page={{ i }}">{{ i }}</a></li>
-										{% endif %}
-										{% endfor %}
-										{% if page_obj.has_next %}
-										<li class="page-item">
-											<a class="page-link page-link--with-arrow" href="?page={{ page_obj.next_page_number }}" aria-label="Next">
-												<svg class="page-link__arrow page-link__arrow--right" aria-hidden="true" width="8px" height="13px">
-													<use xlink:href="{% static 'images/sprite.svg' %}#arrow-rounded-right-8x13"></use>
-												</svg>
-											</a>
-										</li>
-										{% else %}
-										<li class="page-item disabled">
-											<a class="page-link page-link--with-arrow" href="#" aria-label="Next">
-												<svg class="page-link__arrow page-link__arrow--right" aria-hidden="true" width="8px" height="13px">
-													<use xlink:href="{% static 'images/sprite.svg' %}#arrow-rounded-right-8x13"></use>
-												</svg>
-											</a>
-										</li>
-										{% endif %}
-									</ul>
-									{% endif %}
-								</div>
-							</div>
-						</div>
-					</div>
-				</div>
-			</div>
-		</div>
-		<!-- site__body / end -->
+            <!-- ============================================
+                 SIDEBAR FILTERS
+                 ============================================ -->
+            <aside class="shop-layout__sidebar" id="shopSidebar" aria-label="فیلترهای محصولات">
+                <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
+                <div class="sidebar-content">
+                    
+                    <!-- Close button for mobile -->
+                    <div class="sidebar-header d-lg-none">
+                        <h2 class="sidebar-header__title">فیلترها</h2>
+                        <button type="button" 
+                                class="sidebar-close" 
+                                id="sidebarClose" 
+                                aria-label="بستن پنل فیلترها">
+                            <svg width="20" height="20" aria-hidden="true">
+                                <use xlink:href="{% static 'images/sprite.svg' %}#cross-12"></use>
+                            </svg>
+                        </button>
+                    </div>
 
+                    <div class="block block-sidebar">
+                        <form method="get" id="filterForm" class="filter-form" role="search" aria-label="فیلتر محصولات">
+                            
+                            <!-- Preserve current category/brand -->
+                            {% if cate %}
+                            <input type="hidden" name="category" value="{{ cate.slug }}">
+                            {% endif %}
+                            {% if brand %}
+                            <input type="hidden" name="brand" value="{{ brand.slug }}">
+                            {% endif %}
+                            
+                            <input type="hidden" name="layout" id="layoutInput" value="{{ request.GET.layout|default:'grid' }}">
+                            <input type="hidden" name="sort" id="sortInput" value="{{ request.GET.sort|default:'' }}">
+                            <input type="hidden" name="per_page" id="perPageInput" value="{{ request.GET.per_page|default:'12' }}">
 
-{% endblock %}	
+                            <div class="block-sidebar__item">
+                                <div class="widget-filters widget">
+                                    <div class="widget-filters__header">
+                                        <h3 class="widget__title">فیلترها</h3>
+                                        {% if request.GET %}
+                                        <a href="{{ request.path }}" class="widget-filters__reset" aria-label="پاک کردن همه فیلترها">
+                                            پاک کردن
+                                            <svg width="12" height="12" aria-hidden="true">
+                                                <use xlink:href="{% static 'images/sprite.svg' %}#cross-12"></use>
+                                            </svg>
+                                        </a>
+                                        {% endif %}
+                                    </div>
+
+                                    <!-- Active Filters Display -->
+                                    {% if request.GET.minPrice or request.GET.maxPrice or request.GET.brands or request.GET.colors or request.GET.in_stock or request.GET.has_discount %}
+                                    <div class="active-filters" role="region" aria-label="فیلترهای فعال">
+                                        <div class="active-filters__title">فیلترهای فعال:</div>
+                                        <div class="active-filters__list">
+                                            {% if request.GET.minPrice %}
+                                            <span class="active-filter-tag">
+                                                از {{ request.GET.minPrice|intcomma }} تومان
+                                                <button type="button" 
+                                                        class="remove-filter" 
+                                                        data-filter="minPrice"
+                                                        aria-label="حذف فیلتر حداقل قیمت">×</button>
+                                            </span>
+                                            {% endif %}
+                                            {% if request.GET.maxPrice %}
+                                            <span class="active-filter-tag">
+                                                تا {{ request.GET.maxPrice|intcomma }} تومان
+                                                <button type="button" 
+                                                        class="remove-filter" 
+                                                        data-filter="maxPrice"
+                                                        aria-label="حذف فیلتر حداکثر قیمت">×</button>
+                                            </span>
+                                            {% endif %}
+                                            {% if request.GET.in_stock %}
+                                            <span class="active-filter-tag">
+                                                فقط موجود
+                                                <button type="button" 
+                                                        class="remove-filter" 
+                                                        data-filter="in_stock"
+                                                        aria-label="حذف فیلتر موجودی">×</button>
+                                            </span>
+                                            {% endif %}
+                                            {% if request.GET.has_discount %}
+                                            <span class="active-filter-tag">
+                                                تخفیف‌دار
+                                                <button type="button" 
+                                                        class="remove-filter" 
+                                                        data-filter="has_discount"
+                                                        aria-label="حذف فیلتر تخفیف">×</button>
+                                            </span>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                    {% endif %}
+
+                                    <div class="widget-filters__list">
+                                        
+                                        <!-- Categories Filter -->
+                                        <div class="widget-filters__item">
+                                            <div class="filter filter--opened" data-collapse-item>
+                                                <button type="button" 
+                                                        class="filter__title" 
+                                                        data-collapse-trigger
+                                                        aria-expanded="true"
+                                                        aria-controls="filter-categories">
+                                                    <span>دسته‌بندی‌ها</span>
+                                                    <svg class="filter__arrow" width="12" height="7" aria-hidden="true">
+                                                        <use xlink:href="{% static 'images/sprite.svg' %}#arrow-rounded-down-12x7"></use>
+                                                    </svg>
+                                                </button>
+                                                <div class="filter__body" data-collapse-content id="filter-categories">
+                                                    <div class="filter__container">
+                                                        <div class="filter-categories">
+                                                            <ul class="filter-categories__list" role="list">
+                                                                {% for category in categories %}
+                                                                <li class="filter-categories__item {% if cate.slug == category.slug %}filter-categories__item--active{% endif %}">
+                                                                    <a href="{% url 'CategoryListView' category.slug %}{% if request.GET.urlencode %}?{{ request.GET.urlencode }}{% endif %}"
+                                                                       {% if cate.slug == category.slug %}aria-current="page"{% endif %}>
+                                                                        <svg class="filter-categories__arrow" width="6" height="9" aria-hidden="true">
+                                                                            <use xlink:href="{% static 'images/sprite.svg' %}#arrow-rounded-left-6x9"></use>
+                                                                        </svg>
+                                                                        <span class="filter-categories__name">{{ category.name }}</span>
+                                                                    </a>
+                                                                    <span class="filter-categories__count">({{ category.product_count }})</span>
+                                                                </li>
+                                                                {% empty %}
+                                                                <li class="filter-categories__empty">دسته‌بندی‌ای یافت نشد</li>
+                                                                {% endfor %}
+                                                            </ul>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Price Range Filter -->
+                                        <div class="widget-filters__item">
+                                            <div class="filter filter--opened" data-collapse-item>
+                                                <button type="button" 
+                                                        class="filter__title" 
+                                                        data-collapse-trigger
+                                                        aria-expanded="true"
+                                                        aria-controls="filter-price">
+                                                    <span>محدوده قیمت</span>
+                                                    <svg class="filter__arrow" width="12" height="7" aria-hidden="true">
+                                                        <use xlink:href="{% static 'images/sprite.svg' %}#arrow-rounded-down-12x7"></use>
+                                                    </svg>
+                                                </button>
+                                                <div class="filter__body" data-collapse-content id="filter-price">
+                                                    <div class="filter__container">
+                                                        <div class="filter-price">
+                                                            <div class="filter-price__slider" 
+                                                                 id="priceSlider"
+                                                                 data-min="{{ price_range.min|default:0 }}"
+                                                                 data-max="{{ price_range.max|default:10000000 }}"
+                                                                 data-current-min="{{ request.GET.minPrice|default:'' }}"
+                                                                 data-current-max="{{ request.GET.maxPrice|default:'' }}"
+                                                                 role="group"
+                                                                 aria-label="انتخاب محدوده قیمت"></div>
+                                                            <div class="filter-price__inputs">
+                                                                <div class="filter-price__input-group">
+                                                                    <label for="minPrice">از</label>
+                                                                    <input type="number" 
+                                                                           name="minPrice" 
+                                                                           id="minPrice"
+                                                                           class="form-control form-control-sm" 
+                                                                           placeholder="۰"
+                                                                           value="{{ request.GET.minPrice|default:'' }}"
+                                                                           min="0"
+                                                                           inputmode="numeric"
+                                                                           aria-describedby="minPriceCurrency">
+                                                                    <span class="currency" id="minPriceCurrency">تومان</span>
+                                                                </div>
+                                                                <div class="filter-price__separator" aria-hidden="true">-</div>
+                                                                <div class="filter-price__input-group">
+                                                                    <label for="maxPrice">تا</label>
+                                                                    <input type="number" 
+                                                                           name="maxPrice" 
+                                                                           id="maxPrice"
+                                                                           class="form-control form-control-sm" 
+                                                                           placeholder="∞"
+                                                                           value="{{ request.GET.maxPrice|default:'' }}"
+                                                                           min="0"
+                                                                           inputmode="numeric"
+                                                                           aria-describedby="maxPriceCurrency">
+                                                                    <span class="currency" id="maxPriceCurrency">تومان</span>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Brands Filter -->
+                                        <div class="widget-filters__item">
+                                            <div class="filter filter--opened" data-collapse-item>
+                                                <button type="button" 
+                                                        class="filter__title" 
+                                                        data-collapse-trigger
+                                                        aria-expanded="true"
+                                                        aria-controls="filter-brands">
+                                                    <span>برند</span>
+                                                    <svg class="filter__arrow" width="12" height="7" aria-hidden="true">
+                                                        <use xlink:href="{% static 'images/sprite.svg' %}#arrow-rounded-down-12x7"></use>
+                                                    </svg>
+                                                </button>
+                                                <div class="filter__body" data-collapse-content id="filter-brands">
+                                                    <div class="filter__container">
+                                                        <div class="filter-list filter-list--with-search">
+                                                            <div class="filter-list__search">
+                                                                <input type="text" 
+                                                                       class="form-control form-control-sm filter-search" 
+                                                                       placeholder="جستجوی برند..."
+                                                                       data-filter-target="brandsList"
+                                                                       aria-label="جستجو در لیست برندها">
+                                                            </div>
+                                                            <div class="filter-list__list" 
+                                                                 id="brandsList" 
+                                                                 role="group" 
+                                                                 aria-label="انتخاب برند">
+                                                                {% for b in brands %}
+                                                                <label class="filter-list__item" data-name="{{ b.name|lower }}">
+                                                                    <span class="filter-list__input input-check">
+                                                                        <span class="input-check__body">
+                                                                            <input class="input-check__input filter-checkbox" 
+                                                                                   type="checkbox" 
+                                                                                   name="brands" 
+                                                                                   value="{{ b.slug }}"
+                                                                                   {% if b.slug in selected_brands %}checked{% endif %}>
+                                                                            <span class="input-check__box"></span>
+                                                                            <svg class="input-check__icon" width="9" height="7" aria-hidden="true">
+                                                                                <use xlink:href="{% static 'images/sprite.svg' %}#check-9x7"></use>
+                                                                            </svg>
+                                                                        </span>
+                                                                    </span>
+                                                                    <span class="filter-list__title">{{ b.name }}</span>
+                                                                    <span class="filter-list__counter">({{ b.product_count }})</span>
+                                                                </label>
+                                                                {% empty %}
+                                                                <p class="filter-list__empty">برندی یافت نشد</p>
+                                                                {% endfor %}
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+            
+                                        <!-- Colors Filter -->
+                                        {% if colors %}
+                                        <div class="widget-filters__item">
+                                            <div class="filter filter--opened" data-collapse-item>
+                                                <button type="button" 
+                                                        class="filter__title" 
+                                                        data-collapse-trigger
+                                                        aria-expanded="true"
+                                                        aria-controls="filter-colors">
+                                                    <span>رنگ</span>
+                                                    {% if selected_colors %}
+                                                    <span class="filter__count">{{ selected_colors|length }}</span>
+                                                    {% endif %}
+                                                    <svg class="filter__arrow" width="12" height="7" aria-hidden="true">
+                                                        <use xlink:href="{% static 'images/sprite.svg' %}#arrow-rounded-down-12x7"></use>
+                                                    </svg>
+                                                </button>
+                                                <div class="filter__body" data-collapse-content id="filter-colors">
+                                                    <div class="filter__container">
+                                                        <br>
+                                                        <div class="color-palette" role="group" aria-label="انتخاب رنگ">
+                                                            {% for color in colors %}
+                                                            {% with color_id=color.id|stringformat:"s" %}
+                                                            <label class="color-swatch {% if color_id in selected_colors %}color-swatch--selected{% endif %}"
+                                                                data-color-name="{{ color.name }}"
+                                                                tabindex="0">
+                                                                <input type="checkbox"
+                                                                    name="colors"
+                                                                    value="{{ color.id }}"
+                                                                    class="color-swatch__input"
+                                                                    {% if color_id in selected_colors %}checked{% endif %}>
+                                                                <span class="color-swatch__circle" 
+                                                                    style="--swatch-color: {{ color.name }};"
+                                                                    aria-label="{{ color.name }}">
+                                                                    <svg class="color-swatch__check" width="12" height="10" aria-hidden="true">
+                                                                        <use xlink:href="{% static 'images/sprite.svg' %}#check-9x7"></use>
+                                                                    </svg>
+                                                                </span>
+                                                                <span class="color-swatch__tooltip">{{ color.name }}</span>
+                                                            </label>
+                                                            {% endwith %}
+                                                            {% endfor %}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        {% endif %}
+
+                                        <!-- Availability Filter -->
+                                        <div class="widget-filters__item">
+                                            <div class="filter filter--opened" data-collapse-item>
+                                                <button type="button" 
+                                                        class="filter__title" 
+                                                        data-collapse-trigger
+                                                        aria-expanded="true"
+                                                        aria-controls="filter-availability">
+                                                    <span>وضعیت موجودی</span>
+                                                    <svg class="filter__arrow" width="12" height="7" aria-hidden="true">
+                                                        <use xlink:href="{% static 'images/sprite.svg' %}#arrow-rounded-down-12x7"></use>
+                                                    </svg>
+                                                </button>
+                                                <div class="filter__body" data-collapse-content id="filter-availability">
+                                                    <div class="filter__container">
+                                                        <div class="filter-list" role="group" aria-label="فیلتر موجودی">
+                                                            <label class="filter-list__item">
+                                                                <span class="filter-list__input input-check">
+                                                                    <span class="input-check__body">
+                                                                        <input class="input-check__input filter-checkbox" 
+                                                                               type="checkbox" 
+                                                                               name="in_stock" 
+                                                                               value="1"
+                                                                               {% if request.GET.in_stock %}checked{% endif %}>
+                                                                        <span class="input-check__box"></span>
+                                                                        <svg class="input-check__icon" width="9" height="7" aria-hidden="true">
+                                                                            <use xlink:href="{% static 'images/sprite.svg' %}#check-9x7"></use>
+                                                                        </svg>
+                                                                    </span>
+                                                                </span>
+                                                                <span class="filter-list__title">فقط کالاهای موجود</span>
+                                                            </label>
+                                                            <label class="filter-list__item">
+                                                                <span class="filter-list__input input-check">
+                                                                    <span class="input-check__body">
+                                                                        <input class="input-check__input filter-checkbox" 
+                                                                               type="checkbox" 
+                                                                               name="has_discount" 
+                                                                               value="1"
+                                                                               {% if request.GET.has_discount %}checked{% endif %}>
+                                                                        <span class="input-check__box"></span>
+                                                                        <svg class="input-check__icon" width="9" height="7" aria-hidden="true">
+                                                                            <use xlink:href="{% static 'images/sprite.svg' %}#check-9x7"></use>
+                                                                        </svg>
+                                                                    </span>
+                                                                </span>
+                                                                <span class="filter-list__title">فقط کالاهای تخفیف‌دار</span>
+                                                            </label>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                    </div>
+
+                                    <!-- Apply Filters Button (Mobile) -->
+                                    <div class="widget-filters__actions">
+                                        <button type="submit" class="btn btn-primary btn-block">
+                                            اعمال فیلترها
+                                        </button>
+                                        <a href="{{ request.path }}" class="btn btn-outline-secondary btn-block">
+                                            پاک کردن همه
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
+                        </form>
+
+                        <!-- Sidebar Products Widget -->
+                        <div class="block-sidebar__item d-none d-lg-block">
+                            <div class="widget-products widget">
+                                <h4 class="widget__title">جدیدترین محصولات</h4>
+                                <div class="widget-products__list">
+                                    {% for k in latest_products|default:kalas|slice:":5" %}
+                                    <div class="widget-products__item">
+                                        <div class="widget-products__image">
+                                            <a href="{% url 'KalaDetailView' k.slug %}">
+                                                {% if k.pic0 %}
+                                                <img src="{{ k.pic0.url }}" 
+                                                     alt="{{ k.name }}" 
+                                                     loading="lazy"
+                                                     width="50"
+                                                     height="50">
+                                                {% else %}
+                                                <div class="no-image" aria-label="بدون تصویر">
+                                                    <svg width="24" height="24" aria-hidden="true">
+                                                        <use xlink:href="{% static 'images/sprite.svg' %}#image-placeholder"></use>
+                                                    </svg>
+                                                </div>
+                                                {% endif %}
+                                            </a>
+                                        </div>
+                                        <div class="widget-products__info">
+                                            <div class="widget-products__name">
+                                                <a href="{% url 'KalaDetailView' k.slug %}">{{ k.name }}</a>
+                                            </div>
+                                            {% with inst=k.kala_instance.first %}
+                                            {% if inst %}
+                                            <div class="widget-products__prices">
+                                                {% if inst.off > 0 %}
+                                                <span class="widget-products__new-price">{{ inst.new_price|intcomma }} <small>تومان</small></span>
+                                                <span class="widget-products__old-price"><del>{{ inst.price|intcomma }} تومان</del></span>
+                                                {% else %}
+                                                <span class="widget-products__price">{{ inst.price|intcomma }} <small>تومان</small></span>
+                                                {% endif %}
+                                            </div>
+                                            {% endif %}
+                                            {% endwith %}
+                                        </div>
+                                    </div>
+                                    {% empty %}
+                                    <p class="widget-products__empty">محصولی یافت نشد</p>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            </aside>
+
+            <!-- ============================================
+                 MAIN CONTENT - PRODUCTS GRID
+                 ============================================ -->
+            <main class="shop-layout__content" id="mainContent">
+                <div class="block">
+                    <div class="products-view">
+                        
+                        <!-- View Options (Sort, Layout, Per Page) -->
+                        <div class="products-view__options">
+                            <div class="view-options">
+                                
+                                <!-- Layout Switcher -->
+                                <div class="view-options__layout">
+                                    <div class="layout-switcher" role="radiogroup" aria-label="نوع نمایش محصولات">
+                                        <div class="layout-switcher__list">
+                                            {% with current_layout=request.GET.layout|default:'grid' %}
+                                            <button data-layout="grid" 
+                                                    data-columns="3"
+                                                    title="نمایش شبکه‌ای" 
+                                                    type="button" 
+                                                    class="layout-switcher__button {% if current_layout == 'grid' %}layout-switcher__button--active{% endif %}"
+                                                    role="radio"
+                                                    aria-checked="{% if current_layout == 'grid' %}true{% else %}false{% endif %}"
+                                                    aria-label="نمایش شبکه‌ای">
+                                                <svg width="16" height="16" aria-hidden="true">
+                                                    <use xlink:href="{% static 'images/sprite.svg' %}#layout-grid-16x16"></use>
+                                                </svg>
+                                            </button>
+                                            <button data-layout="grid-with-features" 
+                                                    data-columns="3"
+                                                    title="نمایش شبکه‌ای با جزئیات" 
+                                                    type="button" 
+                                                    class="layout-switcher__button {% if current_layout == 'grid-with-features' %}layout-switcher__button--active{% endif %}"
+                                                    role="radio"
+                                                    aria-checked="{% if current_layout == 'grid-with-features' %}true{% else %}false{% endif %}"
+                                                    aria-label="نمایش شبکه‌ای با جزئیات">
+                                                <svg width="16" height="16" aria-hidden="true">
+                                                    <use xlink:href="{% static 'images/sprite.svg' %}#layout-grid-with-details-16x16"></use>
+                                                </svg>
+                                            </button>
+                                            <button data-layout="list" 
+                                                    title="نمایش لیستی" 
+                                                    type="button" 
+                                                    class="layout-switcher__button {% if current_layout == 'list' %}layout-switcher__button--active{% endif %}"
+                                                    role="radio"
+                                                    aria-checked="{% if current_layout == 'list' %}true{% else %}false{% endif %}"
+                                                    aria-label="نمایش لیستی">
+                                                <svg width="16" height="16" aria-hidden="true">
+                                                    <use xlink:href="{% static 'images/sprite.svg' %}#layout-list-16x16"></use>
+                                                </svg>
+                                            </button>
+                                            {% endwith %}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Results Info -->
+                                <div class="view-options__legend" aria-live="polite" aria-atomic="true">
+                                    {% if page_obj %}
+                                    نمایش {{ page_obj.start_index }}–{{ page_obj.end_index }} از {{ page_obj.paginator.count }} محصول
+                                    {% elif kalas %}
+                                    {{ kalas.count }} محصول
+                                    {% else %}
+                                    بدون محصول
+                                    {% endif %}
+                                </div>
+
+                                <div class="view-options__divider" aria-hidden="true"></div>
+
+                                <!-- Sort By -->
+                                <div class="view-options__control">
+                                    <label for="sortSelect">مرتب‌سازی:</label>
+                                    <select class="form-control form-control-sm" 
+                                            id="sortSelect" 
+                                            aria-label="مرتب‌سازی محصولات">
+                                        <option value="" {% if not request.GET.sort %}selected{% endif %}>پیش‌فرض</option>
+                                        <option value="newest" {% if request.GET.sort == 'newest' %}selected{% endif %}>جدیدترین</option>
+                                        <option value="price_low" {% if request.GET.sort == 'price_low' %}selected{% endif %}>ارزان‌ترین</option>
+                                        <option value="price_high" {% if request.GET.sort == 'price_high' %}selected{% endif %}>گران‌ترین</option>
+                                        <option value="popular" {% if request.GET.sort == 'popular' %}selected{% endif %}>پرفروش‌ترین</option>
+                                        <option value="rating" {% if request.GET.sort == 'rating' %}selected{% endif %}>بیشترین امتیاز</option>
+                                    </select>
+                                </div>
+
+                                <!-- Per Page -->
+                                <div class="view-options__control">
+                                    <label for="perPageSelect">نمایش:</label>
+                                    <select class="form-control form-control-sm" 
+                                            id="perPageSelect"
+                                            aria-label="تعداد محصولات در هر صفحه">
+                                        <option value="12" {% if request.GET.per_page == '12' or not request.GET.per_page %}selected{% endif %}>12</option>
+                                        <option value="24" {% if request.GET.per_page == '24' %}selected{% endif %}>24</option>
+                                        <option value="48" {% if request.GET.per_page == '48' %}selected{% endif %}>48</option>
+                                    </select>
+                                </div>
+
+                            </div>
+                        </div>
+
+                        <!-- Loading Overlay -->
+                        <div class="products-view__loader" id="productsLoader" hidden>
+                            <div class="products-view__loader-spinner">
+                                <div class="spinner-border text-primary" role="status">
+                                    <span class="visually-hidden">در حال بارگذاری...</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Products Grid -->
+                        {% if kalas %}
+                        <div class="products-view__list products-list" 
+                             data-layout="{{ request.GET.layout|default:'grid' }}"
+                             data-columns="3"
+                             id="productsGrid"
+                             role="region"
+                             aria-label="لیست محصولات">
+
+                            <div class="products-list__body">
+                                {% for k in kalas %}
+                                <div class="products-list__item">
+                                    {% include 'main/partials/_product_card_grid.html' with product=k %}
+                                </div>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        {% else %}
+                        <div class="products-view__empty">
+                            <div class="products-empty">
+                                <div class="products-empty__icon">
+                                    <svg width="64" height="64" aria-hidden="true">
+                                        <use xlink:href="{% static 'images/sprite.svg' %}#empty-box"></use>
+                                    </svg>
+                                </div>
+                                <h2 class="products-empty__title">محصولی یافت نشد</h2>
+                                <p class="products-empty__text">
+                                    متأسفانه محصولی با این مشخصات پیدا نشد.
+                                    <br>لطفاً فیلترها را تغییر دهید.
+                                </p>
+                                <a href="{{ request.path }}" class="btn btn-primary">
+                                    پاک کردن فیلترها
+                                    <svg width="20" height="18" aria-hidden="true">
+                                        <use xlink:href="{% static 'images/sprite.svg' %}#cross-12"></use>
+                                    </svg>
+                                </a>
+                            </div>
+                        </div>
+                        {% endif %}
+
+                        <!-- Pagination -->
+                        {% if is_paginated %}
+                        <nav class="products-view__pagination" aria-label="صفحه‌بندی محصولات">
+                            {% include 'main/partials/_pagination.html' %}
+                        </nav>
+                        {% endif %}
+
+                    </div>
+                </div>
+            </main>
+
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// Pass server data to JavaScript
+window.shopConfig = {
+    filterFormId: 'filterForm',
+    currentLayout: '{{ request.GET.layout|default:"grid"|escapejs }}',
+    currentSort: '{{ request.GET.sort|default:""|escapejs }}',
+    currentPerPage: '{{ request.GET.per_page|default:"12"|escapejs }}',
+    priceRange: {
+        min: {{ price_range.min|default:0 }},
+        max: {{ price_range.max|default:10000000 }}
+    }
+};
+</script>
+<script src="{% static 'js/category.js' %}"></script>
+{% endblock %}
