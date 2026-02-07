@@ -1,27 +1,31 @@
+import json
+import operator
+import uuid
+from functools import reduce
+
 from django.contrib import messages
 from django.contrib.auth import get_user_model, logout
 from django.contrib.auth.decorators import login_required
-from django.db.models import Count, Q
+from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db.models import Avg, Case, Count, F, IntegerField, Q, When
+from django.db.models.functions import Cast, Round
 from django.forms import ValidationError
 from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
-from django.views.generic import DetailView, ListView
-from django.views.generic.base import ContextMixin
 from django.views.decorators.csrf import csrf_exempt
-import json
+from django.views.generic import DetailView, ListView, View
+
 from .decorators import check_wishlist_compare_cart
-from .utils import CartCalculator, CheckoutProcessor
-from .forms import CommentForm
-from .forms import CheckoutForm, PriceFilter
+from .forms import CheckoutForm, CommentForm, PriceFilter
+from .mixins import LatestPostsMixin
 from .models import (
     Brand,
     Cart,
     Color,
     Compare,
     ContactUs,
-    Coupon,
     Kala,
     KalaCategory,
     KalaInstance,
@@ -30,20 +34,24 @@ from .models import (
     PostComments,
     ProductComments,
     ProductSize,
-    Sold,
-    States,
+    Rating,
     WishList,
+    ProductSize,
 )
-from accounts.models import Address
+from .repositories.cart_repository import RedisCartRepository
+from .repositories.kala_repository import KalaRepository
+from .services.cart_services import CartService
+from .services.checkout_service import (
+    CartContextBuilder,
+    CheckoutProcessor,
+    CheckoutService,
+)
+from .services.compare_service import CompareService
+from .services.kala_service import KalaService
+from .services.order_service import OrderService
+from .services.wishlist_service import WishlistService
 
 User = get_user_model()
-
-
-@login_required(login_url="account_login")
-def logout_user(request):
-    logout(request)
-    messages.success(request, (_("شما از حساب خود خارج شدید!")))
-    return redirect("account_login")
 
 
 class KalaListView(ListView):
@@ -51,85 +59,47 @@ class KalaListView(ListView):
     context_object_name = "kala"
     template_name = "index.html"
     paginate_by = 12
+    service = KalaService()
+
+    def get_queryset(self):
+        """Annotate queryset with average rating and review count."""
+        qs = super().get_queryset()
+        return self._annotate_ratings(qs)
+
+    def _annotate_ratings(self, qs):
+        """Helper to add avg_rating, active_stars, review_count to each product."""
+
+        qs = qs.annotate(
+            avg_rating=Avg("ratings__score"),
+            review_count=Count("ratings", distinct=True),
+        )
+        # Compute active_stars (rounded int from avg)
+        qs = qs.annotate(
+            active_stars=Case(
+                When(
+                    avg_rating__isnull=False, then=Cast(F("avg_rating"), IntegerField())
+                ),
+                default=0,
+                output_field=IntegerField(),
+            )
+        )
+        return qs
 
     def post(self, request, *args, **kwargs):
         if not request.user.is_authenticated:
             return redirect("account_login")  # Redirect to login if not authenticated
 
-        kala_id = request.POST.get("kala")
-        action = request.POST.get("action")  # Generalize action handling
-
-        try:
-            if action == "addCart":
-                self.add_to_cart(request, kala_id)
-            elif action == "addWishlist":
-                self.toggle_wishlist(request, kala_id)
-            elif action == "addCompare":
-                self.toggle_compare(request, kala_id)
-            else:
-                messages.error(request, "Invalid action.")
-        except Exception as e:
-            messages.error(request, f"An error occurred: {str(e)}")
-            
         return redirect(request.META.get("HTTP_REFERER", "/"))
-
-    def add_to_cart(self, request, kala_id):
-        kala = get_object_or_404(Kala, id=kala_id)
-        color = Color.objects.get(id=request.POST.get("Color"))
-        seller = KalaInstance.objects.get(id=request.POST.get("Seller"))
-        size = ProductSize.objects.get(id=request.POST.get("Size"))
-        material = Materials.objects.get(id=request.POST.get("Material"))
-
-        # Check if item already exists in cart
-        cart_item, created = Cart.objects.get_or_create(
-            user=request.user,
-            product_id=kala,
-            color=color,
-            size=size,
-            material=material,
-            seller=seller,
-            paid="F",
-        )
-
-        if not created:
-            cart_item.count += 1
-            cart_item.save()
-
-    def toggle_wishlist(self, request, kala_id):
-        kala = get_object_or_404(Kala, id=kala_id)
-        wishlist_item, created = WishList.objects.get_or_create(
-            user=request.user, product_id=kala
-        )
-        if not created:
-            wishlist_item.delete()
-
-    def toggle_compare(self, request, kala_id):
-        kala = get_object_or_404(Kala, id=kala_id)
-        compare_item, created = Compare.objects.get_or_create(
-            user=request.user, product_id=kala
-        )
-        if not created:
-            compare_item.delete()
-    
-    def get_most_sold(self):
-        return Cart.objects.annotate(num_kalas=Count("seller")).order_by("-num_kalas")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context.update(
-            {
-                "most_sold": self.get_most_sold(),
-                "instock": KalaInstance.objects.exclude(instock=0),
-                "Brands": Brand.objects.all(),
-                "posts": Post.objects.all(),
-            }
-        )
+        context.update(self.service.get_common_context())
         return context
 
 
-
 @login_required
-def add_or_remove(request, model, kala_id, message):
+def add_or_remove(request, model, kala_id, message: str) -> HttpResponse:
+    """add if product is not exists else remove from model"""
     try:
         product = model.objects.filter(user=request.user, product_id=kala_id)
         if product:
@@ -142,7 +112,8 @@ def add_or_remove(request, model, kala_id, message):
 
 
 @check_wishlist_compare_cart
-def kala_detail_view(request, kalaslug):
+def kala_detail_view(request, kalaslug: str) -> HttpResponse:
+    """show product detail in product page"""
     k = get_object_or_404(Kala, slug=kalaslug)
     all_kala = Kala.objects.filter(category=k.category)
     comments = ProductComments.objects.filter(kala=k)
@@ -179,608 +150,1082 @@ def kala_detail_view(request, kalaslug):
 
 
 @csrf_exempt
-@login_required
-def update_cart_status(request):
-    if request.method == "POST":
-        try:
-            # Parse the request data
-            data = json.loads(request.body)
-            slug = data.get("slug")
-            add_to_cart = data.get("addToCart")
-            quantity = int(data.get("quantity", 1))
-            color_id = data.get("color")
-            size_id = data.get("size")
-            material_id = data.get("material")
-            seller_id = data.get("seller")
+def update_cart_status(request) -> JsonResponse:
+    """API to add/remove items from cart"""
+    if request.method != "POST":
+        return JsonResponse({"success": False, "error": "روش درخواست نامعتبر است."})
 
-            # Ensure the product exists
-            product = Kala.objects.filter(slug=slug).first()
-            if not product:
-                return JsonResponse({"success": False, "error": "محصول یافت نشد."})
+    repo = RedisCartRepository()
+    service = CartService(repo)
 
-            # Fetch the related instances
-            color = Color.objects.filter(id=color_id).first()
-            size = ProductSize.objects.filter(id=size_id).first()
-            material = Materials.objects.filter(id=material_id).first()
-            seller = KalaInstance.objects.filter(id=seller_id).first()
+    try:
+        data = json.loads(request.body)
+        slug = data.get("slug")
+        add_to_cart = data.get("addToCart")
+        quantity = int(data.get("quantity", 1))
 
-            # Validate that all attributes are selected
-            if not all([color, size, material, seller]):
-                return JsonResponse(
-                    {"success": False, "error": "لطفاً تمام مشخصات کالا را انتخاب کنید."}
-                )
+        color_id = data.get("color")
+        size_id = data.get("size")
+        material_id = data.get("material")
+        seller_id = data.get("seller")
 
-            # Handle adding or removing the item
-            cart_item, created = Cart.objects.get_or_create(
-                user=request.user,
-                product=product,
-                color=color,
-                size=size,
-                material=material,
-                seller=seller,
-                defaults={"count": quantity, "paid": "F"},
-            )
+        product = Kala.objects.filter(slug=slug).first()
+        if not product:
+            return JsonResponse({"success": False, "error": "محصول یافت نشد."})
 
-            if add_to_cart:
-                if not created:
-                    # If the item already exists, increment the count
-                    cart_item.count += quantity
-                    cart_item.save()
-            else:
-                # Remove the item from the cart
-                cart_item.delete()
+        color = Color.objects.filter(id=color_id).first() or product.color.first()
+        size = ProductSize.objects.filter(id=size_id).first() or product.size.first()
+        material = (
+            Materials.objects.filter(id=material_id).first() or product.material.first()
+        )
+        seller = (
+            KalaInstance.objects.filter(id=seller_id).first()
+            or product.kala_instance.first()
+        )
 
+        if not all([color, size, material, seller]):
             return JsonResponse(
-                {"success": True, "message": "عملیات با موفقیت انجام شد."}
+                {"success": False, "error": "تنوع معتبر برای این محصول یافت نشد."}
             )
-        except Exception as e:
-            # Log error and send a response
-            print(f"Error updating cart: {e}")
-            return JsonResponse({"success": False, "error": str(e)})
-    return JsonResponse({"success": False, "error": "روش درخواست نامعتبر است."})
+
+        # Cart ID
+        if request.user.is_authenticated:
+            cart_id = f"cart:user_{request.user.id}"
+        else:
+            cart_cookie = request.COOKIES.get("cart_id")
+            if cart_cookie:
+                cart_id = f"cart:{cart_cookie}"
+            else:
+                guest_id = f"guest_{uuid.uuid4().hex}"
+                cart_id = f"cart:{guest_id}"
+
+        item_field = f"{product.pk}:{color.pk}:{size.pk}:{material.pk}:{seller.pk}"
+        item_data = {
+            "id": item_field,
+            "product_id": product.pk,
+            "product_slug": product.slug,
+            "product_name": product.name,
+            "color_id": color.pk,
+            "color_name": color.name,
+            "product_image": product.pic0.url,
+            "size_id": size.pk,
+            "size": size.size_no,
+            "material_id": material.pk,
+            "material_name": material.name,
+            "seller_id": seller.pk,
+            "seller_name": (
+                seller.seller.username if hasattr(seller, "seller") else "فروشگاه"
+            ),
+            "count": quantity,
+            "seller_price": float(seller.price),
+            "seller_discount": float(seller.off),
+            "seller_new_price": float(seller.new_price()),
+            "coupon_discount": 0,
+        }
+
+        if add_to_cart:
+            service.add_item(cart_id, item_field, item_data)
+        else:
+            service.remove_item(cart_id, item_field)
+
+        response = JsonResponse(
+            {"success": True, "message": "عملیات با موفقیت انجام شد."}
+        )
+
+        if not request.user.is_authenticated:
+            response.set_cookie(
+                "cart_id",
+                cart_id.split(":")[1],
+                max_age=60 * 60 * 24 * 30,
+                httponly=True,
+                samesite="Lax",
+            )
+
+        return response
+
+    except Exception as e:
+        print("Cart Update Error:", e)
+        return JsonResponse({"success": False, "error": "خطای داخلی سرور."})
 
 
-def category_or_instock_slugger(category_slug):
-    kala_category = get_object_or_404(KalaCategory, slug=category_slug)
-    kalas = kala_category.Category.all()
-    category = kala_category
-
+def category_or_instock_slugger(category_slug: str) -> tuple:
+    """Return kalas queryset and category based on slug"""
+    category = get_object_or_404(KalaCategory, slug=category_slug)
+    kalas = category.Category.all()
     return kalas, category
 
 
-def just_in_stock(kalas):
-    kalas_list = []
-    for i in kalas:
-        if i.kala_instance.filter(~Q(instock=0)):
-            kalas_list.append(i)
-    return kalas_list
+def just_in_stock(kalas: list) -> list:
+    """Return a QuerySet of `Kala` that have at least one in-stock instance.
+
+    Accepts a QuerySet or iterable of Kala objects. Prefer QuerySet input
+    so filtering happens in the DB (recommended)."""
+    try:
+        # If kalas is a QuerySet (or supports .filter), do efficient DB filter
+        return kalas.filter(kala_instance__instock__gt=0).distinct()
+    except Exception:
+        # Fallback: iterate and build list of objects
+        kalas_list = []
+        for i in kalas:
+            if i.kala_instance.filter(instock__gt=0).exists():
+                kalas_list.append(i)
+        return kalas_list
 
 
-def max_min_price(kalas, minPrice, maxPrice):
-    kalas_list = []
-    for i in kalas:
-        if i.kala_instance.filter(~Q(instock=0)):
-            if i.kala_instance.filter(price__lte=maxPrice):
-                if len(i.kala_instance.filter(price__gt=minPrice)):
-                    kalas_list.append(i)
-    return kalas_list
+class BaseProductListView(ListView):
+    """Base view for product listing with common functionality"""
 
-
-class CategoryListView(ListView):
     model = Kala
     context_object_name = "kalas"
     template_name = "shop-grid.html"
     paginate_by = 12
 
-    def get_queryset(self):
-        # Retrieve queryset based on category slug or other filters
-        category_slug = self.kwargs.get("catslug")
-        queryset, _ = category_or_instock_slugger(category_slug)
+    def _annotate_ratings(self, qs):
+        """Helper to add avg_rating, active_stars, review_count to each product."""
+        qs = qs.annotate(
+            avg_rating=Avg("ratings__score"),
+            review_count=Count("ratings", distinct=True),
+        )
+        qs = qs.annotate(
+            active_stars=Case(
+                When(avg_rating__isnull=False, then=Round(F("avg_rating"))),
+                default=0,
+                output_field=IntegerField(),
+            )
+        )
+        return qs
 
-        # Apply price filtering if provided in GET parameters
+    def apply_price_filter(self, qs):
+        """Filter by price range."""
         min_price = self.request.GET.get("minPrice")
         max_price = self.request.GET.get("maxPrice")
-        if min_price and max_price:
-            queryset = queryset.filter(price__gte=min_price, price__lte=max_price)
 
-        return queryset
+        if min_price:
+            try:
+                qs = qs.filter(kala_instance__price__gte=int(min_price))
+            except ValueError:
+                pass
 
-    def get_most_sold_items(self):
-        return Cart.objects.annotate(num_kalas=Count("seller")).order_by("-num_kalas")
+        if max_price:
+            try:
+                qs = qs.filter(kala_instance__price__lte=int(max_price))
+            except ValueError:
+                pass
 
-    def post(self, request, *args, **kwargs):
-        form = PriceFilter(request.POST)
-        if form.is_valid():
-            min_price = form.cleaned_data["minPrice"]
-            max_price = form.cleaned_data["maxPrice"]
-            url = reverse(
-                "CategoryPriceFilter",
-                kwargs={
-                    "catslug": self.kwargs["catslug"],
-                    "minPrice": min_price,
-                    "maxPrice": max_price,
-                },
-            )
-            return HttpResponseRedirect(url)
-        return HttpResponseRedirect(
-            reverse(
-                "CategoryListViewInstock", kwargs={"catslug": self.kwargs["catslug"]}
-            )
-        )
+        return qs.distinct()
+
+    def apply_brand_filter(self, qs):
+        """Filter by brand(s)"""
+        brands = self.request.GET.getlist("brand")
+        if brands:
+            qs = qs.filter(brand__slug__in=brands)
+        return qs
+
+    def apply_color_filter(self, qs):
+        """Filter by color(s)"""
+        colors = self.request.GET.getlist("color")
+        if colors:
+            qs = qs.filter(color__id__in=colors)
+        return qs
+
+    def apply_size_filter(self, qs):
+        """Filter by size(s)"""
+        sizes = self.request.GET.getlist("size")
+        if sizes:
+            qs = qs.filter(size__id__in=sizes)
+        return qs
+
+    def apply_stock_filter(self, qs):
+        """Filter by stock availability"""
+        if self.request.GET.get("in_stock"):
+            qs = qs.filter(kala_instance__instock__gt=0)
+        return qs
+
+    def apply_discount_filter(self, qs):
+        """Filter by discount"""
+        if self.request.GET.get("has_discount"):
+            qs = qs.filter(kala_instance__off__gt=0)
+        return qs
+
+    def apply_sort(self, qs):
+        """Apply sorting"""
+        sort = self.request.GET.get("sort", "")
         
+        sort_options = {
+            "newest": "-created_at",
+            "oldest": "created_at",
+            "price_low": "kala_instance__price",
+            "price_high": "-kala_instance__price",
+            "name_asc": "name",
+            "name_desc": "-name",
+            "popular": "-sold_count",
+            "rating": "-avg_rating",
+        }
+        
+        if sort in sort_options:
+            qs = qs.order_by(sort_options[sort])
+        
+        return qs
+
+    def apply_all_filters(self, qs):
+        """Apply all filters to queryset"""
+        qs = self.apply_price_filter(qs)
+        qs = self.apply_brand_filter(qs)
+        qs = self.apply_color_filter(qs)
+        qs = self.apply_size_filter(qs)
+        qs = self.apply_stock_filter(qs)
+        qs = self.apply_discount_filter(qs)
+        qs = self._annotate_ratings(qs)
+        qs = self.apply_sort(qs)
+        return qs.distinct()
+
+    def get_paginate_by(self, queryset):
+        """Allow per_page to be set via GET parameter"""
+        per_page = self.request.GET.get("per_page")
+        if per_page:
+            try:
+                per_page = int(per_page)
+                if per_page in [12, 24, 48, 96]:
+                    return per_page
+            except ValueError:
+                pass
+        return self.paginate_by
+
+    def get_selected_filters(self):
+        """Get currently selected filter values for template"""
+        return {
+            "selected_brands": self.request.GET.getlist("brand"),
+            "selected_colors": self.request.GET.getlist("color"),
+            "selected_sizes": self.request.GET.getlist("size"),
+            "min_price": self.request.GET.get("minPrice", ""),
+            "max_price": self.request.GET.get("maxPrice", ""),
+            "in_stock": self.request.GET.get("in_stock", ""),
+            "has_discount": self.request.GET.get("has_discount", ""),
+            "sort": self.request.GET.get("sort", ""),
+            "per_page": self.request.GET.get("per_page", "12"),
+        }
+
+    def get_active_filters_count(self):
+        """Count active filters for badge display"""
+        count = 0
+        if self.request.GET.get("minPrice"):
+            count += 1
+        if self.request.GET.get("maxPrice"):
+            count += 1
+        if self.request.GET.getlist("brand"):
+            count += len(self.request.GET.getlist("brand"))
+        if self.request.GET.getlist("color"):
+            count += len(self.request.GET.getlist("color"))
+        if self.request.GET.get("in_stock"):
+            count += 1
+        if self.request.GET.get("has_discount"):
+            count += 1
+        return count
+
+    def get_common_context(self):
+        """Common context for all product list views"""
+        return {
+            "brands": Brand.objects.annotate(
+                product_count=Count("brand")
+            ).order_by("-product_count"),
+            "categories": KalaCategory.objects.annotate(
+                product_count=Count("Category")
+            ).order_by("name"),
+            "colors": Color.objects.all(),
+            "sizes": ProductSize.objects.all() if hasattr(self, 'model') else [],
+            "most_sold": KalaRepository.get_most_sold()[:5],
+            "is_authenticated": self.request.user.is_authenticated,
+            "form": PriceFilter(),
+            **self.get_selected_filters(),
+            "active_filters_count": self.get_active_filters_count(),
+        }
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context.update(
-            {
-                "cate": category_or_instock_slugger(self.kwargs.get("catslug"))[1],
-                "brands": Brand.objects.all(),
-                "most_sold": self.get_most_sold_items(),
-                "form": PriceFilter(),
-                "colors": Color.objects.all(),
-                "categories": KalaCategory.objects.all(),
-                "is_authenticated": self.request.user.is_authenticated,
-            }
-        )
+        context.update(self.get_common_context())
         return context
 
 
-class CategoryListViewInstock(CategoryListView):
-    model = Kala
-    context_object_name = "kalas"
-    template_name = "shop-grid.html"
-    paginate_by = 12
+class CategoryListView(BaseProductListView):
+    """Display products in a specific category"""
 
-    def post(self, request, *args, **kwargs):
-        form = PriceFilter(request.POST)
-        if form.is_valid():
-            minPrice = form.cleaned_data["minPrice"]
-            maxPrice = form.cleaned_data["maxPrice"]
-            return HttpResponseRedirect(
-                reverse(
-                    "CategoryPriceFilter",
-                    kwargs={
-                        "catslug": self.kwargs["catslug"],
-                        "minPrice": minPrice,
-                        "maxPrice": maxPrice,
-                    },
-                )
-            )
-        return HttpResponseRedirect(
-            reverse(
-                "CategoryListViewInstock", kwargs={"catslug": self.kwargs["catslug"]}
-            )
-        )
+    def get_queryset(self):
+        # URL pattern provides `catslug` (see shop/urls.py)
+        self.category = get_object_or_404(KalaCategory, slug=self.kwargs.get("catslug"))
+        qs = super().get_queryset().filter(category=self.category)
+        return self.apply_all_filters(qs)
 
     def get_context_data(self, **kwargs):
-        context = super(CategoryListView, self).get_context_data(**kwargs)
-        catslug = self.kwargs["catslug"]
-        lst = category_or_instock_slugger(catslug)
-        form = PriceFilter()
-        kalas = just_in_stock(lst[0])
-        most_sold = Cart.objects.annotate(num_kalas=Count("seller")).order_by(
-            "-num_kalas"
-        )[:5]
-        context.update(
-            {
-                "kalas": kalas,
-                "cate": lst[1],
-                "brands": Brand.objects.all(),
-                "most_sold": most_sold,
-                "categories": KalaCategory.objects.all(),
-                "is_authenticated": self.request.user.is_authenticated,
-                "form": form,
-            }
-        )
+        context = super().get_context_data(**kwargs)
+        context["cate"] = self.category
+        context["page_title"] = self.category.name
         return context
 
 
-class CategoryPriceFilterListView(ListView):
-    model = Kala
-    context_object_name = "kalas"
-    template_name = "shop-grid.html"
-    paginate_by = 12
 
-    def post(self, request, *args, **kwargs):
-        form = PriceFilter(request.POST)
-        if form.is_valid():
-            minPrice = form.cleaned_data["minPrice"]
-            maxPrice = form.cleaned_data["maxPrice"]
-            return HttpResponseRedirect(
-                reverse(
-                    "CategoryPriceFilter",
-                    kwargs={
-                        "catslug": self.kwargs["catslug"],
-                        "minPrice": minPrice,
-                        "maxPrice": maxPrice,
-                    },
-                )
-            )
-        return HttpResponseRedirect(
-            reverse(
-                "CategoryListViewInstock", kwargs={"catslug": self.kwargs["catslug"]}
-            )
-        )
+class CategoryListViewInstock(BaseProductListView):
+
+    def get_queryset(self) -> list:
+        slug = self.kwargs.get("catslug")
+        qs, category = category_or_instock_slugger(slug)
+        qs = just_in_stock(qs)
+        qs = self.apply_price_filter(qs)
+        qs = self._annotate_ratings(qs)
+        self.category = category
+        return qs
 
     def get_context_data(self, **kwargs):
-        context = super(CategoryPriceFilterListView, self).get_context_data(**kwargs)
-        minPrice = int(self.kwargs["minPrice"])
-        maxPrice = int(self.kwargs["maxPrice"])
-        lst = category_or_instock_slugger(self.kwargs["catslug"])
-        kalas = max_min_price(lst[0], minPrice, maxPrice)
-        form = PriceFilter()
-        most_sold = Cart.objects.annotate(num_kalas=Count("seller")).order_by(
-            "-num_kalas"
-        )[:5]
-        context.update(
-            {
-                "kalas": kalas,
-                "cate": lst[1],
-                "brands": Brand.objects.all(),
-                "most_sold": most_sold,
-                "is_authenticated": self.request.user.is_authenticated,
-                "form": form,
-            }
-        )
+        ctx = super().get_context_data(**kwargs)
+        ctx.update(self.get_common_context())
+        ctx["cate"] = self.category
+        return ctx
+
+
+class BrandListView(BaseProductListView):  # pylint: disable=R0901
+    """Display products from a specific brand"""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.brand = None
+
+    def get_queryset(self):
+        # URL pattern provides `brandslug` (see shop/urls.py)
+        self.brand = get_object_or_404(Brand, slug=self.kwargs.get("brandslug"))
+        qs = super().get_queryset().filter(brand=self.brand)
+        return self.apply_all_filters(qs)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["brand"] = self.brand
+        context["page_title"] = self.brand.name
         return context
 
 
-class BrandListView(ListView):
-    model = Kala
-    context_object_name = "kalas"
-    template_name = "shop-grid.html"
-    paginate_by = 12
+class BrandListViewInstock(BaseProductListView):
 
-    def post(self, request, *args, **kwargs):
-        form = PriceFilter(request.POST)
-        if form.is_valid():
-            minPrice = form.cleaned_data["minPrice"]
-            maxPrice = form.cleaned_data["maxPrice"]
-            return HttpResponseRedirect(
-                reverse(
-                    "BrandPriceFilter",
-                    kwargs={
-                        "brandslug": self.kwargs["brandslug"],
-                        "minPrice": minPrice,
-                        "maxPrice": maxPrice,
-                    },
-                )
-            )
+    def get_queryset(self):
+        self.brand = get_object_or_404(Brand, slug=self.kwargs["brandslug"])
+        # Get Kala queryset for this brand and filter in-stock instances
+        qs = Kala.objects.filter(brand=self.brand)
+        qs = just_in_stock(qs)
+        qs = self.apply_price_filter(qs)
+        return self._annotate_ratings(qs)
 
     def get_context_data(self, **kwargs):
-        context = super(BrandListView, self).get_context_data(**kwargs)
-        maker = get_object_or_404(Brand, slug=self.kwargs["brandslug"])
-        products = maker.brand.all()
-        most_sold = Cart.objects.annotate(num_kalas=Count("seller")).order_by(
-            "-num_kalas"
-        )[:5]
-        
-        context.update(
-            {
-                "kalas": products,
-                "brand": maker,
-                "most_sold": most_sold,
-                "categories": KalaCategory.objects.all(),
-                "brands": Brand.objects.all(),
-                "colors": Color.objects.all(),
-                "is_authenticated": self.request.user.is_authenticated,
-                "form": PriceFilter(),
-            }
+        ctx = super().get_context_data(**kwargs)
+        ctx.update(self.get_common_context())
+        ctx["brand"] = self.brand
+        return ctx
+
+
+class BrandCategory(BaseProductListView):
+
+    def get_queryset(self):
+        brand = get_object_or_404(Brand, slug=self.kwargs["brandslug"])
+        cate = get_object_or_404(KalaCategory, slug=self.kwargs["catslug"])
+        self.brand = brand
+        self.category = cate
+        qs = Kala.objects.filter(brand=brand, category=cate)
+        qs = self.apply_price_filter(qs)
+        return self._annotate_ratings(qs)
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx.update(self.get_common_context())
+        ctx["brand"] = self.brand
+        ctx["cate"] = self.category
+        return ctx
+
+
+class CartView(View):
+    template_name = "cart.html"
+    empty_template = "cart-empty.html"
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.service = CartService(RedisCartRepository())
+
+    def get_cart_key(self, request):
+        if request.user.is_authenticated:
+            return f"cart:user_{request.user.id}"
+        cart_cookie = request.COOKIES.get("cart_id")
+        return f"cart:{cart_cookie}" if cart_cookie else None
+
+    def get(self, request, *args, **kwargs):
+        cart_key = self.get_cart_key(request)
+
+        if not cart_key:
+            return render(request, self.empty_template)
+
+        # Sync prices and validate stock
+        self.service.sync_prices(cart_key)
+        stock_errors = self.service.validate_stock(cart_key)
+
+        carts, totals = self.service.get_cart_data(cart_key)
+
+        if not carts:
+            return render(request, self.empty_template)
+
+        coupon_code = None
+        if carts:
+            coupon_code = carts[0].get("coupon_code")
+
+        context = {
+            "carts": carts,
+            "finalPrice": totals.get("total_before_discount", 0),
+            "sendCost": totals.get("shipping_cost", 0),
+            "coupon": totals.get("coupon_discount", 0),
+            "tax": totals.get("tax", 0),
+            "toPay": totals.get("to_pay", 0),
+            "savings": totals.get("total_savings", 0),
+            "items_count": totals.get("items_count", 0),
+            "coupon_code": coupon_code,
+        }
+
+        return render(request, self.template_name, context)
+
+    def post(self, request, *args, **kwargs):
+        cart_key = self.get_cart_key(request)
+
+        if not cart_key:
+            messages.error(request, "سبد خرید یافت نشد.")
+            return redirect(reverse("cart"))
+
+        try:
+            if "update" in request.POST:
+                item_field = request.POST.get("cart_id")
+                quantity = request.POST.get("quantity")
+
+                if not quantity:
+                    raise ValidationError("تعداد را وارد کنید.")
+
+                quantity = int(quantity)
+                if quantity < 1:
+                    raise ValidationError("تعداد باید حداقل ۱ باشد.")
+
+                self.service.update_quantity(cart_key, item_field, quantity)
+                messages.success(request, "تعداد با موفقیت بروزرسانی شد.")
+
+            elif "delete" in request.POST:
+                item_field = request.POST.get("cart_id")
+                self.service.remove_item(cart_key, item_field)
+                messages.success(request, "محصول از سبد خرید حذف شد.")
+
+            elif "applyCoupon" in request.POST:
+                code = request.POST.get("couponCode", "").strip()
+                if not code:
+                    raise ValidationError("کد تخفیف را وارد کنید.")
+                self.service.apply_coupon(cart_key, code)
+                messages.success(request, "کد تخفیف با موفقیت اعمال شد.")
+
+            elif "removeCoupon" in request.POST:
+                self.service.remove_coupon(cart_key)
+                messages.success(request, "کد تخفیف حذف شد.")
+
+        except ValidationError as e:
+            messages.error(request, str(e))
+        except ValueError:
+            messages.error(request, "مقدار وارد شده نامعتبر است.")
+        except Exception as e:
+            messages.error(request, "خطایی رخ داد. لطفاً دوباره تلاش کنید.")
+            print(f"Cart Error: {e}")
+
+        return redirect(reverse("cart"))
+
+
+class CheckOutView(LoginRequiredMixin, View):
+    template_name = "checkout.html"
+    login_url = "/login/"
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.service = CheckoutService()
+
+    def get(self, request, *args, **kwargs):
+        carts, totals, default_address = self.service._load_checkout_objects(request)
+
+        if not carts:
+            messages.warning(request, "سبد خرید شما خالی است.")
+            return redirect("cart")
+
+        # Validate stock before showing checkout
+        stock_errors = self.service.validate_stock(carts)
+        if stock_errors:
+            for error in stock_errors:
+                messages.warning(request, error)
+
+        initial_data = self.service.initialize_default_address(default_address)
+        form = CheckoutForm(initial=initial_data, user=request.user)
+
+        context = CartContextBuilder.build(form, totals, carts)
+        return render(request, self.template_name, context)
+
+    def post(self, request, *args, **kwargs):
+        carts, totals, default_address = self.service._load_checkout_objects(request)
+
+        if not carts:
+            messages.error(request, "سبد خرید شما خالی است.")
+            return redirect("cart")
+
+        form = CheckoutForm(
+            data=request.POST,
+            user=request.user,
         )
+
+        if not form.is_valid():
+            context = CartContextBuilder.build(form, totals, carts)
+            return render(request, self.template_name, context)
+
+        processor = CheckoutProcessor(
+            user=request.user,
+            form_data=form.cleaned_data,
+            carts=carts,
+            totals=totals,
+            request=request,
+        )
+
+        try:
+            order = processor.process()
+            messages.success(
+                request, f"سفارش شما با کد پیگیری {order.follow_up_code} ثبت شد."
+            )
+            return HttpResponseRedirect(reverse("orders"))
+
+        except ValidationError as e:
+            form.add_error(None, str(e))
+            context = CartContextBuilder.build(form, totals, carts)
+            return render(request, self.template_name, context)
+
+        except Exception as e:
+            print(f"Checkout Error: {e}")
+            messages.error(request, "خطایی در ثبت سفارش رخ داد. لطفاً دوباره تلاش کنید.")
+            context = CartContextBuilder.build(form, totals, carts)
+            return render(request, self.template_name, context)
+
+
+class PostListView(ListView):
+    model = Post
+    template_name = "blog-classic.html"
+    paginate_by = 5
+
+    def get_context_data(self, **kwargs):
+        context = super(PostListView, self).get_context_data(**kwargs)
+        post = Post.objects.all()
+        context.update({"posts": post})
         return context
 
 
-class BrandListViewInstock(ListView):
-    model = Kala
-    context_object_name = "kalas"
-    template_name = "shop-grid.html"
-    paginate_by = 12
-
-    def post(self, request, *args, **kwargs):
-        form = PriceFilter(request.POST)
-        if form.is_valid():
-            min_price = form.cleaned_data["minPrice"]
-            max_price = form.cleaned_data["maxPrice"]
-            return HttpResponseRedirect(
-                reverse(
-                    "BrandPriceFilter",
-                    kwargs={
-                        "brandslug": self.kwargs["brandslug"],
-                        "minPrice": min_price,
-                        "maxPrice": max_price,
-                    },
-                )
-            )
+class PostDetailView(LatestPostsMixin, DetailView):
+    model = Post
+    template_name = "post.html"
+    slug_field = "slug"
+    slug_url_kwarg = "slug"  # The URL parameter for the slug
 
     def get_context_data(self, **kwargs):
-        context = super(BrandListViewInstock, self).get_context_data(**kwargs)
-        maker = get_object_or_404(Brand, slug=self.kwargs["brandslug"])
-        products = just_in_stock(maker.objects.all())
-        most_sold = Cart.objects.annotate(num_kalas=Count("seller")).order_by(
-            "-num_kalas"
-        )[:5]
-        context.update(
-            {
-                "kalas": products,
-                "brand": maker,
-                "most_sold": most_sold,
-                "categories": KalaCategory.objects.all(),
-                "brands": Brand.objects.all(),
-                "is_authenticated": self.request.user.is_authenticated,
-                "form": PriceFilter(),
-            }
-        )
-        return context
-
-
-class BrandPriceFilter(ListView):
-    model = Kala
-    context_object_name = "kalas"
-    template_name = "shop-grid.html"
-    paginate_by = 12
-
-    def post(self, request, *args, **kwargs):
-        form = PriceFilter(request.POST)
-        if form.is_valid():
-            minPrice = form.cleaned_data["minPrice"]
-            maxPrice = form.cleaned_data["maxPrice"]
-            return HttpResponseRedirect(
-                reverse(
-                    "BrandPriceFilter",
-                    kwargs={
-                        "brandslug": self.kwargs["brandslug"],
-                        "minPrice": minPrice,
-                        "maxPrice": maxPrice,
-                    },
-                )
+        # Get the original context data from the parent class
+        context = super().get_context_data(**kwargs)
+        # Filter comments to show only those with status 'APPROVED'
+        post = context.get("object") or context.get("post")
+        if post:
+            context["comments"] = post.comments.filter(
+                status=PostComments.StatusChoice.APPROVED
             )
-
-    def get_context_data(self, **kwargs):
-        context = super(BrandPriceFilter, self).get_context_data(**kwargs)
-        maker = get_object_or_404(Brand, slug=self.kwargs["brandslug"])
-        products = max_min_price(
-            maker.objects.all(), self.kwargs["minPrice"], self.kwargs["maxPrice"]
-        )
-        most_sold = Cart.objects.annotate(num_kalas=Count("seller")).order_by(
-            "-num_kalas"
-        )[:5]
-        context.update(
-            {
-                "kalas": products,
-                "brand": maker,
-                "most_sold": most_sold,
-                "brands": Brand.objects.all(),
-                "categories": KalaCategory.objects.all(),
-                "is_authenticated": self.request.user.is_authenticated,
-                "form": PriceFilter(),
-            }
-        )
-        return context
-
-
-def brand_category_slugger(catslug, manu):
-    kalasCat = get_object_or_404(KalaCategory, slug=catslug)
-    kalas = manu.brand.filter(category=kalasCat)
-    cate = kalasCat
-
-    return kalas, cate
-
-
-class BrandCategory(ListView):
-    model = Kala
-    context_object_name = "kalas"
-    template_name = "shop-grid.html"
-    paginate_by = 12
-
-    def post(self, request, *args, **kwargs):
-        form = PriceFilter(request.POST)
-        if form.is_valid():
-            minPrice = form.cleaned_data["minPrice"]
-            maxPrice = form.cleaned_data["maxPrice"]
-            return HttpResponseRedirect(
-                reverse(
-                    "BrandCategoryPriceFilter",
-                    kwargs={
-                        "catslug": self.kwargs["catslug"],
-                        "brandslug": self.kwargs["brandslug"],
-                        "minPrice": minPrice,
-                        "maxPrice": maxPrice,
-                    },
-                )
-            )
-
-    def get_context_data(self, **kwargs):
-        context = super(BrandCategory, self).get_context_data(**kwargs)
-        brand_slug = self.kwargs["brandslug"]
-        catslug = self.kwargs["catslug"]
-        brand = get_object_or_404(Brand, slug=brand_slug)
-        lst = brand_category_slugger(catslug, brand)
-        most_sold = Cart.objects.annotate(num_kalas=Count("seller")).order_by(
-            "-num_kalas"
-        )[:5]
-        context.update(
-            {
-                "kalas": lst[0],
-                "cate": lst[1],
-                "most_sold": most_sold,
-                "brand": brand,
-                "categories": KalaCategory.objects.all(),
-                "brands": Brand.objects.all(),
-                "is_authenticated": self.request.user.is_authenticated,
-                "form": PriceFilter(),
-            }
-        )
-        return context
-
-
-class BrandCategoryInstock(ListView):
-    model = Kala
-    context_object_name = "kalas"
-    template_name = "shop-grid.html"
-    paginate_by = 12
-
-    def post(self, request, *args, **kwargs):
-        form = PriceFilter(request.POST)
-        if form.is_valid():
-            minPrice = form.cleaned_data["minPrice"]
-            maxPrice = form.cleaned_data["maxPrice"]
-            return HttpResponseRedirect(
-                reverse(
-                    "BrandCategoryPriceFilter",
-                    kwargs={
-                        "catslug": self.kwargs["catslug"],
-                        "brandslug": self.kwargs["brandslug"],
-                        "minPrice": minPrice,
-                        "maxPrice": maxPrice,
-                    },
-                )
-            )
-
-    def get_context_data(self, **kwargs):
-        context = super(BrandCategoryInstock, self).get_context_data(**kwargs)
-        brand_slug = self.kwargs["brandslug"]
-        catslug = self.kwargs["catslug"]
-        brand = get_object_or_404(Brand, slug=brand_slug)
-        lst = brand_category_slugger(catslug, brand)
-        kalas = just_in_stock(lst[0])
-        most_sold = Cart.objects.annotate(num_kalas=Count("seller")).order_by(
-            "-num_kalas"
-        )
-        context.update(
-            {
-                "kalas": kalas,
-                "cate": lst[1],
-                "most_sold": most_sold,
-                "brand": brand,
-                "brands": Brand.objects.all(),
-                "categories": KalaCategory.objects.all(),
-                "is_authenticated": self.request.user.is_authenticated,
-                "form": PriceFilter(),
-            }
-        )
-        return context
-
-
-class BrandCategoryPriceFilter(ListView):
-    model = Kala
-    context_object_name = "kalas"
-    template_name = "shop-grid.html"
-    paginate_by = 12
-
-    def post(self, request, *args, **kwargs):
-        form = PriceFilter(request.POST)
-        if form.is_valid():
-            minPrice = form.cleaned_data["minPrice"]
-            maxPrice = form.cleaned_data["maxPrice"]
-            return HttpResponseRedirect(
-                reverse(
-                    "BrandCategoryPriceFilter",
-                    kwargs={
-                        "catslug": self.kwargs["catslug"],
-                        "brandslug": self.kwargs["brandslug"],
-                        "minPrice": minPrice,
-                        "maxPrice": maxPrice,
-                    },
-                )
-            )
-
-    def get_context_data(self, **kwargs):
-        context = super(BrandCategoryPriceFilter, self).get_context_data(**kwargs)
-        brand_slug = self.kwargs["brandslug"]
-        catslug = self.kwargs["catslug"]
-        maxPrice = self.kwargs["maxPrice"]
-        minPrice = self.kwargs["minPrice"]
-        brand = get_object_or_404(Brand, slug=brand_slug)
-        lst = brand_category_slugger(catslug, brand)
-        kalas = max_min_price(lst[0], minPrice, maxPrice)
-        most_sold = Cart.objects.annotate(num_kalas=Count("seller")).order_by(
-            "-num_kalas"
-        )[:5]
-        context.update(
-            {
-                "kalas": kalas,
-                "cate": lst[1],
-                "most_sold": most_sold,
-                "brand": brand,
-                "brands": Brand.objects.all(),
-                "categories": KalaCategory.objects.all(),
-                "is_authenticated": self.request.user.is_authenticated,
-                "form": PriceFilter(),
-            }
-        )
+        # Add the comment form to the context
+        context["form"] = CommentForm()
         return context
 
 
 @login_required
-def cart_(request):
-    carts = Cart.objects.filter(user=request.user, paid="F")
-    cart_id = request.POST.get("cart_id")
-
-    if not carts.exists():
-        return render(request, "cart-empty.html")
-
-    # Initialize CartCalculator and calculate totals
-    calculator = CartCalculator(carts)
-    totals = calculator.calculate_totals()
+def create_comment(request, post_id):
+    post = get_object_or_404(Post, id=post_id)
 
     if request.method == "POST":
-        if "update" in request.POST:
-            # Update cart item quantity
-            quantity = request.POST.get("quantity")
-            cart_item = get_object_or_404(
-                Cart, id=cart_id, user=request.user, paid="F"
+        form = CommentForm(request.POST)
+        if form.is_valid():
+            # Extract cleaned data from the form
+            content = form.cleaned_data["content"]
+            # Create the comment
+            PostComments.objects.create(
+                post=post,
+                author=request.user,
+                text=content,
+                status=PostComments.StatusChoice.PENDING,
             )
-            if int(quantity) > cart_item.seller.instock:
-                return HttpResponse(
+            # Add a success message
+            messages.success(request, "نظر شما ارسال شد و در صف تایید میباشد.")
+            return redirect("PostDetailView", slug=post.slug)
+        else:
+            # Add an error message if the form is invalid
+            messages.error(request, "Please correct the errors below.")
+
+    else:
+        form = CommentForm()  # An empty form for GET requests
+
+    # Pass the form and post to the context for rendering in the template
+    return render(request, "post.html", {"post": post, "form": form})
+
+
+class SearchKala(BaseProductListView):
+    """Display products filtered by search query"""
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        
+        # Search filter
+        query = self.request.GET.get("search", "").strip()
+        if query:
+            query_list = query.split()
+            qs = qs.filter(
+                reduce(operator.and_, (Q(name__icontains=q) for q in query_list))
+            )
+        
+        return self.apply_all_filters(qs)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        search_query = self.request.GET.get("search", "")
+        context["search_query"] = search_query
+        context["page_title"] = f'نتایج جستجو: "{search_query}"' if search_query else "جستجو"
+        return context
+
+
+class CompareView(LoginRequiredMixin, View):
+    template_name = "compare.html"
+
+    def get(self, request, *args, **kwargs):
+        compare_data = CompareService.get_compare_data(request)
+        context = {
+            "compare": compare_data,
+            "compare_count": len(compare_data),
+            "max_items": CompareService.MAX_ITEMS,
+        }
+        return render(request, self.template_name, context)
+
+    def post(self, request, *args, **kwargs):
+        if "delete" in request.POST:
+            slug = request.POST.get("product_slug")
+            product_id = request.POST.get("product_id")
+
+            if slug:
+                CompareService.remove_from_compare(request, product_slug=slug)
+            elif product_id:
+                CompareService.remove_from_compare(request, product_id=int(product_id))
+
+        elif "clear" in request.POST:
+            CompareService.clear_compare(request)
+
+        return redirect(request.META.get("HTTP_REFERER", "/compare/"))
+
+
+class AccountOrder(LoginRequiredMixin, ListView):
+    template_name = "account-orders.html"
+    context_object_name = "orders_data"
+    paginate_by = 5
+
+    def get_queryset(self) -> list:
+        combined_data = []
+        sold_data, cart_data = OrderService.get_order_data(self.request)
+
+        for sold, cart in zip(sold_data, cart_data):
+            combined_data.append({**sold, **cart})
+
+        return combined_data
+
+    def get_context_data(self, **kwargs) -> dict:
+        context = super().get_context_data(**kwargs)
+        context["page_title"] = "سابقه خرید"
+        return context
+
+
+class WishlistView(LoginRequiredMixin, View):
+    template_name = "wishlist.html"
+
+    def get(self, request):
+        products, wishlist_data = WishlistService.get_user_wishlist(request)
+        context = {
+            "wishlist": wishlist_data,
+            "detail": products,
+            "wishlist_count": len(wishlist_data),
+        }
+        return render(request, self.template_name, context)
+
+    def post(self, request):
+        if "delete" in request.POST:
+            WishlistService.remove_kala_from_wishlist(request)
+        elif "clear" in request.POST:
+            WishList.objects.filter(user=request.user).delete()
+
+        return redirect(request.META.get("HTTP_REFERER", "/wishlist/"))
+
+
+class RatingStarsView(View):
+    model = Rating
+    template_name = "main/partials/_rating_stars.html"
+
+    def _parse_numeric(self, value, as_type=float, default=0):
+        try:
+            return as_type(value) if value is not None else default
+        except (ValueError, TypeError):
+            return default
+
+    def _build_context_for_product(self, product_id=None, product_slug=None):
+        qs = Rating.objects.all()
+        if product_id:
+            qs = qs.filter(product__pk=product_id)
+        elif product_slug:
+            qs = qs.filter(product__slug=product_slug)
+        agg = qs.aggregate(avg=Avg("score"), cnt=Count("pk"))
+        avg = agg.get("avg") or 0.0
+        cnt = agg.get("cnt") or 0
+        active_stars = int(round(avg)) if avg else 0
+        return {"rating": float(avg), "reviews": int(cnt), "active_stars": active_stars}
+
+    def get(self, request) -> HttpResponse:
+        product_id = request.GET.get("product_id")
+        product_slug = request.GET.get("product_slug")
+
+        if product_id or product_slug:
+            context = self._build_context_for_product(product_id, product_slug)
+        else:
+            rating = self._parse_numeric(request.GET.get("rating"), float, 0.0)
+            reviews = self._parse_numeric(request.GET.get("reviews"), int, 0)
+            active_stars = int(round(rating)) if rating else 0
+            context = {
+                "rating": float(rating),
+                "reviews": int(reviews),
+                "active_stars": active_stars,
+            }
+
+        return render(request, self.template_name, context)
+
+    def post(self, request) -> HttpResponse:
+        product_id = request.POST.get("product_id")
+        product_slug = request.POST.get("product_slug")
+
+        if product_id or product_slug:
+            context = self._build_context_for_product(product_id, product_slug)
+        else:
+            rating = self._parse_numeric(request.POST.get("rating"), float, 0.0)
+            reviews = self._parse_numeric(request.POST.get("reviews"), int, 0)
+            active_stars = int(round(rating)) if rating else 0
+            context = {
+                "rating": float(rating),
+                "reviews": int(reviews),
+                "active_stars": active_stars,
+            }
+
+        return render(request, self.template_name, context)
+
+
+@login_required
+def wishlist_toggle(request, product_id):
+    """Toggle wishlist via GET request (for simple links)"""
+    result = WishlistService.toggle_wishlist(request, product_id)
+    return redirect(request.META.get("HTTP_REFERER", "/"))
+
+
+@login_required
+def compare_toggle(request, product_id):
+    """Toggle compare via GET request (for simple links)"""
+    result = CompareService.toggle_compare(request, product_id)
+
+    # Check if max reached and show message
+    if not result.get("success") and result.get("max_reached"):
+        # You could add a message here using Django messages framework
+        from django.contrib import messages
+
+        messages.warning(request, result.get("error"))
+
+    return redirect(request.META.get("HTTP_REFERER", "/"))
+
+
+@csrf_exempt
+def wishlist_api(request):
+    """API endpoint for wishlist operations"""
+    if request.method == "GET":
+        if not request.user.is_authenticated:
+            return JsonResponse(
+                {
+                    "success": False,
+                    "error": "لطفاً ابتدا وارد شوید",
+                    "login_required": True,
+                }
+            )
+
+        _, wishlist_data = WishlistService.get_user_wishlist(request)
+
+        items = []
+        for item in wishlist_data:
+            product = item.get("product")
+            if product:
+                instance = item.get("details")
+                items.append(
                     {
-                        "success": False,
-                        "error": "تعداد انتخابی از موجودی انبار بیشتر است.",
+                        "id": product.pk,
+                        "name": product.name,
+                        "slug": product.slug,
+                        "image": product.pic0.url if product.pic0 else "",
+                        "price": float(instance.price) if instance else 0,
+                        "new_price": float(instance.new_price()) if instance else 0,
+                        "discount": float(instance.off) if instance else 0,
+                        "instock": instance.instock if instance else 0,
                     }
                 )
-            cart_item.count = int(quantity)
-            cart_item.save()
-            return redirect(request.META.get("HTTP_REFERER", reverse("cart")))
 
-        # Delete cart item
-        if "Delete" in request.POST:
-            cart_item = get_object_or_404(Cart, id=cart_id)
-            cart_item.delete()
-            return redirect(request.META.get("HTTP_REFERER", reverse("cart")))
+        return JsonResponse({"success": True, "items": items, "count": len(items)})
 
-        # Apply coupon
-        if "applyCoupon" in request.POST:
-            code = request.POST.get("couponCode")
-            error = None
-            try:
-                co = Coupon.objects.get(code=code)
-                if co.is_expired():
-                    error = "تاریخ استفاده از این کوپن به پایان رسیده است!"
-                elif co.count <= 0:
-                    error = "تعداد استفاده از این کوپن به پایان رسیده است!"
-                else:
-                    carts.update(coupon=co)
-                    return HttpResponseRedirect(reverse("cart"))
-            except Coupon.DoesNotExist:
-                error = "کد کوپن نادرست می باشد!"
-
-            # Render the cart with error message if coupon application fails
-            if error:
-                context = {
-                    "carts": carts,
-                    "error": error,
+    elif request.method == "POST":
+        if not request.user.is_authenticated:
+            return JsonResponse(
+                {
+                    "success": False,
+                    "error": "لطفاً ابتدا وارد شوید",
+                    "login_required": True,
                 }
-                return render(request, "cart.html", context)
+            )
 
-    # Context to pass to template
+        try:
+            data = json.loads(request.body)
+        except json.JSONDecodeError:
+            data = request.POST
+
+        action = data.get("action", "toggle")
+        product_id = data.get("product_id")
+
+        if not product_id:
+            return JsonResponse({"success": False, "error": "شناسه محصول الزامی است"})
+
+        product_id = int(product_id)
+
+        if action == "add":
+            result = WishlistService.add_to_wishlist(request, product_id)
+        elif action == "remove":
+            result = WishlistService.remove_from_wishlist(
+                request, product_id=product_id
+            )
+        elif action == "toggle":
+            result = WishlistService.toggle_wishlist(request, product_id)
+        else:
+            result = {"success": False, "error": "عملیات نامعتبر"}
+
+        # Ensure in_wishlist is in response
+        if "in_wishlist" not in result and result.get("success"):
+            result["in_wishlist"] = WishlistService.is_in_wishlist(request, product_id)
+
+        # Ensure count is in response
+        if "count" not in result:
+            result["count"] = WishlistService.get_wishlist_count(request)
+
+        return JsonResponse(result)
+
+    return JsonResponse({"success": False, "error": "روش نامعتبر"})
+
+
+@csrf_exempt
+def compare_api(request):
+    """API endpoint for compare operations"""
+    if request.method == "GET":
+        if not request.user.is_authenticated:
+            return JsonResponse(
+                {
+                    "success": False,
+                    "error": "لطفاً ابتدا وارد شوید",
+                    "login_required": True,
+                }
+            )
+
+        compare_data = CompareService.get_compare_data(request)
+
+        items = []
+        for item in compare_data:
+            product = item.get("product")
+            if product:
+                items.append(
+                    {
+                        "id": product.pk,
+                        "name": product.name,
+                        "slug": product.slug,
+                        "image": product.pic0.url if product.pic0 else "",
+                        "price": (
+                            float(item.get("details").price)
+                            if item.get("details")
+                            else 0
+                        ),
+                    }
+                )
+
+        return JsonResponse(
+            {
+                "success": True,
+                "items": items,
+                "count": len(items),
+                "max_items": CompareService.MAX_ITEMS,
+            }
+        )
+
+    elif request.method == "POST":
+        if not request.user.is_authenticated:
+            return JsonResponse(
+                {
+                    "success": False,
+                    "error": "لطفاً ابتدا وارد شوید",
+                    "login_required": True,
+                }
+            )
+
+        try:
+            data = json.loads(request.body)
+        except json.JSONDecodeError:
+            data = request.POST
+
+        action = data.get("action", "toggle")
+        product_id = data.get("product_id")
+
+        if not product_id and action != "clear":
+            return JsonResponse({"success": False, "error": "شناسه محصول الزامی است"})
+
+        if product_id:
+            product_id = int(product_id)
+
+        if action == "add":
+            result = CompareService.add_to_compare(request, product_id)
+        elif action == "remove":
+            result = CompareService.remove_from_compare(request, product_id=product_id)
+        elif action == "toggle":
+            result = CompareService.toggle_compare(request, product_id)
+        elif action == "clear":
+            result = CompareService.clear_compare(request)
+        else:
+            result = {"success": False, "error": "عملیات نامعتبر"}
+
+        # Ensure in_compare is in response
+        if "in_compare" not in result and result.get("success"):
+            result["in_compare"] = CompareService.is_in_compare(request, product_id)
+
+        # Ensure count is in response
+        if "count" not in result:
+            result["count"] = CompareService.get_compare_count(request)
+
+        return JsonResponse(result)
+
+    return JsonResponse({"success": False, "error": "روش نامعتبر"})
+
+
+def check_wishlist_status(request, product_id):
+    """Check if product is in wishlist"""
+    in_wishlist = WishlistService.is_in_wishlist(request, product_id)
+    return JsonResponse(
+        {
+            "in_wishlist": in_wishlist,
+            "count": WishlistService.get_wishlist_count(request),
+        }
+    )
+
+
+def check_compare_status(request, product_id):
+    """Check if product is in compare"""
+    in_compare = CompareService.is_in_compare(request, product_id)
+    return JsonResponse(
+        {"in_compare": in_compare, "count": CompareService.get_compare_count(request)}
+    )
+
+
+def get_cart_items(request):
+    """API to get cart items"""
+    try:
+        repo = RedisCartRepository()
+        service = CartService(repo)
+
+        # Determine cart ID
+        if request.user.is_authenticated:
+            cart_id = f"cart:user_{request.user.id}"
+        else:
+            cart_cookie = request.COOKIES.get("cart_id")
+            if cart_cookie:
+                cart_id = f"cart:{cart_cookie}"
+            else:
+                return JsonResponse(
+                    {
+                        "success": True,
+                        "items": [],
+                        "count": 0,
+                        "total": 0,
+                        "total_savings": 0,
+                    }
+                )
+
+        # Get items using CartService
+        items, totals = service.get_cart_data(cart_id)
+
+        return JsonResponse(
+            {
+                "success": True,
+                "items": items,
+                "count": totals.get("items_count", 0),
+                "total": int(totals.get("final_payable", 0)),
+                "total_savings": int(totals.get("total_savings", 0)),
+            }
+        )
+
+    except Exception as e:
+        print(f"Get Cart Items Error: {e}")
+        return JsonResponse(
+            {
+                "success": False,
+                "error": str(e),
+                "items": [],
+                "count": 0,
+                "total": 0,
+                "total_savings": 0,
+            }
+        )
+
+
+@login_required
+def account_dashboard(request):
+    cart = Cart.objects.filter(user=request.user, paid="T")
+    sold = []
+    for product in cart:
+        sold.append(product)
+
+    reverse_list = sold[::-1]
+    len_sold = len(reverse_list) // 2
     context = {
-        "carts": carts,
-        "totalPrice": totals["tPrice"],
-        "finalPrice": totals["final"],
-        "tax": totals["tax"],
-        "coupon": totals["coupon"],
-        "sendCost": totals["sendCost"],
-        "toPay": totals["toPay"],
+        "sold": reverse_list,
+        "lenSold": len_sold,
     }
-    return render(request, "cart.html", context)
+    return render(request, "account-dashboard.html", context)
+
+
+@login_required(login_url="account_login")
+def logout_user(request):
+    logout(request)
+    messages.success(request, (_("شما از حساب خود خارج شدید!")))
+    return redirect("account_login")
+
+
+def brands(request):
+    context = {
+        "brands": Brand.objects.all(),
+    }
+    return render(request, "brands.html", context)
+
+
+def faq(request):
+    return render(request, "faq.html")
+
+
+def terms_and_conditions(request):
+    return render(request, "terms-and-conditions.html")
+
+
+@login_required
+def track_order(request):
+    return render(request, "track-order.html")
+
+
+def about_us(request):
+    return render(request, "about-us.html")
 
 
 def contact_us(request):
@@ -797,363 +1242,9 @@ def contact_us(request):
     return render(request, "contact-us.html", context)
 
 
-@login_required
-def checkout(request):
-    carts = Cart.objects.filter(user=request.user, paid="F")
-    # Fetch profile for form pre-filling if available
-    address = Address.objects.filter(user=request.user, is_default=True)
-
-    if not carts.exists():
-        return redirect("cart-empty")
-
-    # Initialize CartCalculator and calculate totals
-    calculator = CartCalculator(carts)
-    totals = calculator.calculate_totals()
-
-    initial_data = [
-        {
-            "postal_address": data.postal_address,
-            "full_name": data.full_name,
-            "phone_number": data.phone_number,
-            "neighborhood": data.neighborhood,
-            "city": data.city,
-            "state": data.state,
-            "postal_code": data.postal_code,
-            "license_plate": data.license_plate,
-            "unit": data.unit
-        }
-        for data in address
-    ]
-
-    if request.method == "POST":
-        form = CheckoutForm(request.POST, user=request.user, address=address)
-        if form.is_valid():
-            # Initialize and process checkout with CheckoutProcessor
-            processor = CheckoutProcessor(
-                user=request.user,
-                form_data=form.cleaned_data,
-                carts=carts,
-                totals=totals,
-            )
-            try:
-                processor.process()
-                return HttpResponseRedirect(reverse("orders"))
-            except ValidationError as e:
-                # Handle out-of-stock error and re-render with error
-                context = _get_context(form, totals, carts, error=str(e))
-                return render(request, "checkout.html", context)
-    else:
-        form = CheckoutForm(initial=initial_data[0], address=address)
-
-    context = _get_context(form, totals, carts)
-    return render(request, "checkout.html", context)
-
-
-def _get_context(form, totals, carts, error=None):
-    """Helper function to build the context dictionary for rendering the template."""
-    return {
-        "form": form,
-        "state": States.objects.all(),
-        "carts": carts,
-        "totalPrice": totals["tPrice"],
-        "finalPrice": totals["final"],
-        "tax": totals["tax"],
-        "coupon": totals["coupon"],
-        "sendCost": totals["sendCost"],
-        "toPay": totals["toPay"],
-        "is_authenticated": True,
-        "usr": form.user if form else None,
-        "error": error,
-    }
-
-
-class PostListView(ListView):
-    model = Post
-    template_name = "blog-classic.html"
-    paginate_by = 5
-
-    def get_context_data(self, **kwargs):
-        context = super(PostListView, self).get_context_data(**kwargs)
-        post = Post.objects.all()
-        context.update({"posts": post})
-        return context
-
-
-class LatestPostsMixin(ContextMixin):
-    def get_context_data(self, **kwargs):
-        context = super(LatestPostsMixin, self).get_context_data(**kwargs)
-        try:
-            context["latest_posts_list"] = Post.objects.all()
-        except:
-            pass
-        return context
-
-
-class PostDetailView(LatestPostsMixin, DetailView):
-    model = Post
-    template_name = "post.html"
-    slug_field = "slug"
-    slug_url_kwarg = "slug"  # The URL parameter for the slug
-
-    def get_context_data(self, **kwargs):
-        # Get the original context data from the parent class
-        context = super().get_context_data(**kwargs)
-        # Filter comments to show only those with status 'OK'
-        context["comments"] = self.object.comments.filter(
-            status=PostComments.StatusChoice.OK
-        )
-        # Add the comment form to the context
-        context["form"] = CommentForm()
-        return context
-
-
-@login_required
-def create_comment(request, post_id):
-    post = get_object_or_404(Post, id=post_id)
-
-    if request.method == "POST":
-        form = CommentForm(request.POST)
-        if form.is_valid():
-            # Extract cleaned data from the form
-            content = form.cleaned_data["content"]
-
-            # Create the comment
-            comment = PostComments.objects.create(
-                post=post,
-                author=request.user,
-                text=content,
-                status=PostComments.StatusChoice.WAITING,
-            )
-            # Add a success message
-            messages.success(request, "نظر شما ارسال شد و در صف تایید میباشد.")
-            return redirect("PostDetailView", slug=post.slug)
-        else:
-            # Add an error message if the form is invalid
-            messages.error(request, "Please correct the errors below.")
-
-    else:
-        form = CommentForm()  # An empty form for GET requests
-
-    # Pass the form and post to the context for rendering in the template
-    return render(request, "post.html", {"post": post, "form": form})
-
-
-import operator
-from functools import reduce
-
-
-class SearchKala(KalaListView):
-    """
-    Display a Product List  filtered by search query
-    """
-
-    paginate_by = 12
-    template_name = "shop-grid.html"
-    context_object_name = "kalas"
-
-    def get_queryset(self):
-        result = super(SearchKala, self).get_queryset()
-        query = self.request.GET.get("search")
-        if query:
-            query_list = query.split()
-            result = result.filter(
-                reduce(operator.and_, (Q(name__icontains=q) for q in query_list))
-            )
-        return result
-
-    def get_context_data(self, **kwargs):
-        context = super(SearchKala, self).get_context_data(**kwargs)
-        most_sold = Cart.objects.annotate(num_kalas=Count("seller")).order_by(
-            "-num_kalas"
-        )[:5]
-        context.update(
-            {
-                "is_authenticated": self.request.user.is_authenticated,
-                "most_sold": most_sold,
-                "color": Color.objects.all(),
-                "categories": KalaCategory.objects.all(),
-            }
-        )
-        return context
-
-
-@login_required
-def compare(request):
-    # Fetch user-specific compare objects
-    compare = Compare.objects.filter(user=request.user).select_related('product')
-    
-    # Fetch product details for the compared products in one query
-    product_ids = [p.product.id for p in compare if p.product]
-    product_details = KalaInstance.objects.filter(kala_id__in=product_ids)
-    product_detail_map = {detail.kala_id: detail for detail in product_details}
-
-    compare_data = [
-        {
-            "compare": entry,
-            "details": product_detail_map.get(entry.product.id),  # Fetch detail for each product
-            "size": ", ".join(str(size) for size in entry.product.size.all()),         # Add size
-            "material": ", ".join(material.name for material in entry.product.material.all()),  # Add materials
-            "color": ", ".join(color.name for color in entry.product.color.all()),      # Add color
-        }
-        for entry in compare
-    ]
-    
-    if request.method == "POST":
-        if "delete" in request.POST:
-            slug = request.POST.get("product_slug")
-            product_obj = get_object_or_404(Kala, slug=slug)
-            # Delete the compare entry for the user and product
-            Compare.objects.filter(user=request.user, product=product_obj).delete()
-        
-        return redirect(request.META.get("HTTP_REFERER", "/compare"))
-
-    context = {
-        "compare": compare_data
-    }
-    return render(request, "compare.html", context)
-
-
 def error_404(request, *args, **kwargs):
     return render(request, "404.html")
 
 
 def error_500(request, *args, **kwargs):
     return render(request, "500.html")
-
-
-def about_us(request):
-    return render(request, "about-us.html")
-
-
-from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
-
-
-def get_cart_items(cart_queryset):
-    """Extracts cart item details."""
-    return [
-        {
-            "product": item.product.name,
-            "seller": item.seller if item.product else "Unknown Seller",
-            "count": item.count,
-        }
-        for item in cart_queryset
-    ]
-
-
-def get_sold_data(sold_queryset):
-    """Extracts sold order details, including human-readable status."""
-    return [
-        {
-            "id": order.id,
-            "grand_total": order.grand_total,
-            "send_status": order.get_send_status_display(),
-            "created_at": order.created_at,
-            "zip_code": order.zip_code,
-            "state": order.state.name,
-            "city": order.city,
-            "follow_up_code": order.follow_up_code,
-        }
-        for order in sold_queryset
-    ]
-
-
-@login_required
-def account_orders(request):
-    # Fetch sold orders and prefetch related cart products
-    sold_orders = Sold.objects.filter(user=request.user).prefetch_related("products")
-    cart_items = Cart.objects.select_related("product").filter(
-        user=request.user, paid="T"
-    )
-
-    # Prepare cart and sold data
-    cart_data = get_cart_items(cart_items)
-    sold_data = get_sold_data(sold_orders)
-
-    # Combine sold orders with their corresponding cart items
-    combined_data = []
-    for sold, cart in zip(sold_data, cart_data):
-        combined_data.append({**sold, **cart})
-
-    # Pagination for combined data
-    page = request.GET.get("page", 1)
-    paginator = Paginator(combined_data, 5)
-    try:
-        orders_page = paginator.page(page)
-    except PageNotAnInteger:
-        orders_page = paginator.page(1)
-    except EmptyPage:
-        orders_page = paginator.page(paginator.num_pages)
-
-    # Render context
-    context = {
-        "orders_data": orders_page,
-        "page_obj": orders_page,  # for pagination controls in the template
-    }
-    return render(request, "account-orders.html", context)
-
-
-def brands(request):
-    context = {
-        "brands": Brand.objects.all(),
-    }
-    return render(request, "brands.html", context)
-
-
-def faq(request):
-    return render(request, "faq.html")
-
-
-@login_required
-def account_dashboard(request):
-    cart = Cart.objects.filter(user=request.user, paid="T")
-    sold = []
-    for product in cart:
-        sold.append(product)
-
-    reverse_list = sold[::-1]
-    len_Sold = len(reverse_list) // 2
-    context = {
-        "sold": reverse_list,
-        "lenSold": len_Sold,
-    }
-    return render(request, "account-dashboard.html", context)
-
-
-def terms_and_conditions(request):
-    return render(request, "terms-and-conditions.html")
-
-
-@login_required
-def track_order(request):
-    return render(request, "track-order.html")
-
-
-@login_required
-def wishlist(request):
-    wishlist = WishList.objects.filter(user=request.user)
-    products = list()
-    for p in wishlist:
-        if p.product:
-            product_detail = KalaInstance.objects.filter(kala__slug=p.product.slug)
-            for product in product_detail:
-                products.append(product)
-
-    if request.method == "POST":
-        slug = request.POST.get("product_slug")
-        product_obj = get_object_or_404(Kala, slug=slug)
-
-        if "addToCart" in request.POST:
-            pass
-
-        if "delete" in request.POST:
-            for obj in wishlist:
-                if obj.product == product_obj:
-                    obj.delete()
-                    break
-        return redirect(request.META["HTTP_REFERER"])
-
-    context = {
-        "wishlist": wishlist,
-        "detail": products,
-    }
-    return render(request, "wishlist.html", context)
