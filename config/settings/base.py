@@ -1,11 +1,14 @@
 from pathlib import Path
-from decouple import config
 import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = config("SECRET_KEY")
+SECRET_KEY = os.getenv("SECRET_KEY")
 
 # custom user
 AUTH_USER_MODEL = "accounts.User"
@@ -31,11 +34,15 @@ THIRD_PARTY_APPS = [
     "dj_rest_auth",
     "dj_rest_auth.registration",
     "django_filters",
+    "django_redis",
+    "django_celery_beat",
+    "django_celery_results",
 ]
 
 LOCAL_APPS = [
     "shop.apps.ShopConfig",
     "accounts.apps.AccountsConfig",
+    "notifications.apps.NotificationsConfig",
     "api.apps.ApiConfig",
     "bootstrap",
     "fontawesome",
@@ -75,6 +82,8 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                # shop context processor
+                'shop.context.context_processors.header_counts',
             ],
         },
     },
@@ -132,13 +141,11 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/3.2/howto/static-files/
-
-STATIC_URL = "/static/"
-STATIC_ROOT = BASE_DIR.parent / "media/static"
-
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR.parent / "media"
 
-STATICFILES_DIRS = [BASE_DIR.parent / "media/static"]
+STATIC_URL = "/static/"
+STATIC_ROOT = BASE_DIR.parent / "media" / "staticfiles"
+STATICFILES_DIRS = [BASE_DIR.parent / "media" / "static"]
 
 SVG_DIRS = BASE_DIR.parent.parent / "static/svg"
