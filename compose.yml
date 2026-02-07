@@ -3,6 +3,7 @@ services:
     build:
       context: .
       dockerfile: ./docker/web.Dockerfile
+    command: ["python", "manage.py", "runserver", "0.0.0.0:8000"]
     container_name: shopping_web
     volumes:
       - .:/app
@@ -28,15 +29,16 @@ services:
       timeout: 5s
       retries: 5
 
-
   celery:
     build:
       context: .
       dockerfile: ./docker/web.Dockerfile
     container_name: celery-worker
-    command: celery -A config worker -l info
+    command: ["celery", "-A", "config", "worker", "-l", "info", "--concurrency=4"]
     environment:
-      - DJANGO_SETTINGS_MODULE=config.settings.local
+      - DJANGO_SETTINGS_MODULE=config.settings.dev
+    volumes:
+      - .:/app
     working_dir: /app
     env_file:
       - .env
@@ -45,6 +47,8 @@ services:
         condition: service_healthy
       web:
         condition: service_started
+      redis:
+        condition: service_healthy
     restart: always
     networks:
       - shop_network
@@ -59,16 +63,22 @@ services:
       context: .
       dockerfile: ./docker/web.Dockerfile
     container_name: celery-beat-worker
-    command: celery -A config beat -l info
+    command: ["celery", "-A", "config", "beat", "-l", "info"]
     volumes:
       - .:/app
     working_dir: /app
+    environment:
+      - DJANGO_SETTINGS_MODULE=config.settings.dev
     env_file:
       - .env
     depends_on:
       postgres:
         condition: service_healthy
       web:
+        condition: service_started
+      redis:
+        condition: service_healthy
+      celery:
         condition: service_started
     restart: always
     networks:
@@ -77,8 +87,11 @@ services:
   redis:
     image: redis:7
     container_name: redis
+    command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "0:6379"
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
     restart: always
     networks:
       - shop_network
@@ -109,9 +122,33 @@ services:
       timeout: 5s
       retries: 5
 
+  flower:
+    image: mher/flower
+    container_name: flower
+    command: >
+      celery 
+      --broker=${CELERY_BROKER_URL}
+      --result-backend=${CELERY_RESULT_BACKEND} 
+      flower 
+      --port=5555
+    volumes:
+      - flower-data:/data
+    ports:
+      - "5555:5555"
+    depends_on:
+      redis:
+        condition: service_healthy
+      celery:
+        condition: service_started
+    restart: always
+    networks:
+      - shop_network
+
 volumes:
   postgres_data:
-    
+  redis_data:
+  flower-data:
+
 networks:
   shop_network:
     driver: bridge
